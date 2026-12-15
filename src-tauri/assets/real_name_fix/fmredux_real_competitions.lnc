@@ -1,0 +1,45 @@
+# ============================================================================
+# FMRedux Real Name Fix v1.0.0 — Real Competition & Award Names (FM27)
+# Author: FMRedux (fmredux.com | @aloneangel20_1)
+# ============================================================================
+
+# --- TURKEY ---
+"COMP_LONG_NAME_CHANGE"	130286	"Trendyol Süper Lig"	""
+"COMP_SHORT_NAME_CHANGE"	130286	"Süper Lig"	""
+"COMP_LONG_NAME_CHANGE"	463479	"Trendyol 1. Lig"	""
+"COMP_SHORT_NAME_CHANGE"	463479	"1. Lig"	""
+"COMP_LONG_NAME_CHANGE"	130284	"Ziraat Türkiye Kupası"	""
+"COMP_SHORT_NAME_CHANGE"	130284	"Türkiye Kupası"	""
+"COMP_LONG_NAME_CHANGE"	155007	"Turkcell Süper Kupa"	""
+"COMP_SHORT_NAME_CHANGE"	155007	"Süper Kupa"	""
+
+# --- TOP 5 EUROPEAN LEAGUES ---
+"COMP_LONG_NAME_CHANGE"	11	"Premier League"	""
+"COMP_SHORT_NAME_CHANGE"	11	"Premier League"	""
+"COMP_LONG_NAME_CHANGE"	22	"Bundesliga"	""
+"COMP_SHORT_NAME_CHANGE"	22	"Bundesliga"	""
+"COMP_LONG_NAME_CHANGE"	32	"Serie A Enilive"	""
+"COMP_SHORT_NAME_CHANGE"	32	"Serie A"	""
+"COMP_LONG_NAME_CHANGE"	67	"LALIGA EA SPORTS"	""
+"COMP_SHORT_NAME_CHANGE"	67	"LaLiga"	""
+"COMP_LONG_NAME_CHANGE"	16	"Ligue 1 McDonald's"	""
+"COMP_SHORT_NAME_CHANGE"	16	"Ligue 1"	""
+
+# --- UEFA & FIFA COMPETITIONS ---
+"COMP_LONG_NAME_CHANGE"	1301394	"UEFA Champions League"	""
+"COMP_SHORT_NAME_CHANGE"	1301394	"Champions League"	""
+"COMP_LONG_NAME_CHANGE"	1301396	"UEFA Europa League"	""
+"COMP_SHORT_NAME_CHANGE"	1301396	"Europa League"	""
+"COMP_LONG_NAME_CHANGE"	2000018151	"UEFA Conference League"	""
+"COMP_SHORT_NAME_CHANGE"	2000018151	"Conference League"	""
+"COMP_LONG_NAME_CHANGE"	1301398	"UEFA Super Cup"	""
+"COMP_SHORT_NAME_CHANGE"	1301398	"UEFA Super Cup"	""
+"COMP_LONG_NAME_CHANGE"	1301385	"FIFA World Cup"	""
+"COMP_SHORT_NAME_CHANGE"	1301385	"World Cup"	""
+"COMP_LONG_NAME_CHANGE"	121092	"FIFA Club World Cup"	""
+"COMP_SHORT_NAME_CHANGE"	121092	"Club World Cup"	""
+
+# --- MAJOR AWARDS ---
+"AWARD_LONG_NAME_CHANGE"	102406	"Ballon d'Or"	""
+"AWARD_SHORT_NAME_CHANGE"	102406	"Ballon d'Or"	""
+"AWARD_NAME_CHANGE"	2000315480	"Ballon d'Or"	""

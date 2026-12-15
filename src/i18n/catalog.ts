@@ -1,0 +1,104 @@
+import type { CatalogItem, NewsItem } from "../types";
+
+const EN_CATALOG: Record<
+  string,
+  { name: string; summary: string; changelog?: string }
+> = {
+  "fmredux.turkce-spiker": {
+    name: "FM27 Turkish Live Commentary (Yalçın Çetin + Nihat Kahveci)",
+    summary:
+      "4,326 mastered voice clips, 781 player names, dual-booth live match engine, and Süper Lig pre-match TV intro.",
+    changelog:
+      "v5.4.0: Ed25519-signed launch release — dual-booth live commentary, 781 player calls, and Süper Lig TV pre-match intro.",
+  },
+  "fmredux.broadcast-ui": {
+    name: "FMRedux Broadcast UI — Süper Lig & European TV Overlay",
+    summary:
+      "18 live TV broadcast cards: live league standings, lineups by line, manager/card/sub morph animations, and 4K/Lite modes.",
+    changelog:
+      "v5.0.0: Ed25519-signed launch release — 18 live broadcast cards with Lite / Standard / Ultra performance presets.",
+  },
+  "fmredux.real-name-fix": {
+    name: "FMRedux Real Name Fix (Self-Healing License & Real Names)",
+    summary:
+      "Automatically applies real club, competition, and national team names on launch via a self-healing BepInEx 6 plugin.",
+    changelog:
+      "v1.0.0: Self-healing BepInEx 6 Real Name Fix plugin resilient to FM27 updates.",
+  },
+  "fmredux.world-trophy-pack": {
+    name: "FMRedux World Trophy Pack (HD Competition Trophies)",
+    summary:
+      "2,600+ high-resolution authentic competition trophies across Süper Lig, UEFA, and worldwide leagues. No BepInEx required.",
+    changelog:
+      "v1.0.0: 2,600+ HD competition trophies installed directly into Documents/graphics/trophies.",
+  },
+  "fmredux.logos-kits": {
+    name: "FM27 Real Clubs Logos, Kits & Trophies Pack",
+    summary:
+      "High-resolution club crests, current-season kits, and competition trophies across Süper Lig and top 5 European leagues. Free forever.",
+    changelog: "High-resolution crests and kits pack coming soon with one-click install.",
+  },
+  "fmredux.stadiums-3d": {
+    name: "FM27 3D Stadiums & Night Match Atmosphere Pack",
+    summary:
+      "Realistic stadium floodlights, derby night lighting, LED pitch-side perimeter boards, and supporter banners.",
+    changelog: "3D matchday lighting and stadium atmosphere upgrade coming soon.",
+  },
+  "fmredux.faces-hd": {
+    name: "FM27 Süper Lig & Europe HD Cut-Out Faces Pack",
+    summary:
+      "Thousands of crisp HD cut-out portraits for players and managers with automatic profile sync. 100% free.",
+    changelog: "Full Süper Lig and European squad portrait pack coming soon.",
+  },
+  "fmredux.tactics-data": {
+    name: "FM27 Tactics, Training & Data Hub Pack",
+    summary:
+      "Pro match analysis custom views, Süper Lig & European tactic templates, training schedules, and scout filters.",
+    changelog: "Pro tactic presets and scouting views collection coming soon.",
+  },
+};
+
+const EN_DEMO_TITLES: Record<string, string> = {
+  "Maç Önü Stüdyo Açılışı": "Pre-Match Studio Opening",
+  "Kanté Gol Anlatımı": "Kanté Goal Call",
+  "Ederson Kritik Kurtarış": "Ederson Crucial Save",
+  "VAR Penaltı Gerilimi": "VAR Penalty Tension",
+  "Nihat Kahveci Gol Analizi": "Nihat Kahveci Goal Analysis",
+  "90+2' Muriqi Direk": "90+2' Muriqi Off the Post",
+  "Maç Sonu Kapanış": "Full-Time Sign-Off",
+};
+
+const EN_NEWS: Record<string, { title: string; summary: string }> = {
+  "turkce-spiker-v5-3-0": {
+    title: "FM27 Turkish Live Commentary Is Out",
+    summary:
+      "Solo / Dual-Booth live co-host frequency control, 4,326 mastered clips, and 781 player calls.",
+  },
+  "fmredux-launcher-v0-3-0": {
+    title: "FMRedux Launcher v0.0.1 — fmredux.com Account Sync & Zero-State Ready",
+    summary:
+      "Direct fmredux.com login, strict security hardening, fast ZIP64 save backups, Real Name Fix, and full TR/EN localization.",
+  },
+};
+
+export function localizeCatalogItem(item: CatalogItem, lang: "tr" | "en"): CatalogItem {
+  if (lang !== "en") return item;
+  const ov = EN_CATALOG[item.id];
+  return {
+    ...item,
+    name: ov?.name ?? item.name,
+    summary: ov?.summary ?? item.summary,
+    changelog: ov?.changelog ?? item.changelog,
+    audioDemos: item.audioDemos.map((d) => ({
+      ...d,
+      title: EN_DEMO_TITLES[d.title] ?? d.title,
+    })),
+  };
+}
+
+export function localizeNewsItem(item: NewsItem, lang: "tr" | "en"): NewsItem {
+  if (lang !== "en") return item;
+  const ov = EN_NEWS[item.slug];
+  if (!ov) return item;
+  return { ...item, title: ov.title, summary: ov.summary };
+}

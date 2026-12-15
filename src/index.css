@@ -1,0 +1,160 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-chrome: #060910;
+  --bg-page: #090D16;
+  --bg-deep: #060910;
+  --bg-rail: #080C14;
+  --bg-surface: #101624;
+  --bg-surface-elevated: #161E30;
+  --bg-hover: #1D263C;
+  --bg-header: #0A0F1A;
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.13);
+  --text-primary: #F4F6FA;
+  --text-secondary: #B9C3D6;
+  --text-muted: #7C88A1;
+  --accent: #F21B2D;
+  --accent-hover: #FF3344;
+  --accent-dark: #A30E1C;
+  --accent-soft: rgba(242, 27, 45, 0.14);
+  --accent-glow: rgba(242, 27, 45, 0.38);
+  --brand-live: #22C55E;
+  --success: #10B981;
+  --warning: #F59E0B;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "ss01", "cv01";
+}
+
+.font-display {
+  font-family: "Montserrat", system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.font-label {
+  font-family: "Barlow Condensed", system-ui, sans-serif;
+}
+
+.font-body {
+  font-family: "Space Grotesk", system-ui, sans-serif;
+}
+
+.surface-card {
+  background: linear-gradient(180deg, rgba(22, 29, 45, 0.90) 0%, rgba(13, 18, 29, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 42px -20px rgba(0, 0, 0, 0.78);
+}
+
+.surface-card-hover {
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
+}
+
+.surface-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: rgba(242, 27, 45, 0.38);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 22px 48px -20px rgba(242, 27, 45, 0.28);
+}
+
+.surface-elevated {
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.fmredux-launch-btn {
+  background: linear-gradient(135deg, #F21B2D 0%, #C61222 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 12px 28px -8px rgba(242, 27, 45, 0.58);
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fmredux-launch-btn:hover {
+  background: linear-gradient(135deg, #FF3344 0%, #DB1829 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 16px 34px -6px rgba(242, 27, 45, 0.72);
+}
+
+.broadcast-skew {
+  transform: skewX(-8deg);
+}
+.broadcast-skew > * {
+  transform: skewX(8deg);
+}
+
+.stadium-ambient {
+  background-image:
+    radial-gradient(70% 42% at 50% 0%, rgba(242, 27, 45, 0.09) 0%, transparent 100%),
+    radial-gradient(50% 45% at 85% 10%, rgba(30, 58, 138, 0.10) 0%, transparent 100%);
+}
+
+.accent-glow {
+  box-shadow: 0 10px 26px -8px var(--accent-glow);
+}
+
+.accent-glow:hover {
+  box-shadow: 0 14px 32px -6px var(--accent-glow);
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(130, 140, 164, 0.28);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(242, 27, 45, 0.6);
+}
+
+@keyframes eq-bar {
+  0%, 100% {
+    transform: scaleY(0.25);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq-bar 0.72s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

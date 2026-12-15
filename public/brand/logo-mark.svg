@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  
+  <g transform="translate(81.92, 148.09) scale(3.3083)">
+    
+    <path d="M 65 35 L 194 35 L 232 10 L 175 67 L 96.5 67 L 87 91 L 151 91 L 115 127 L 73 127 L 54 176 L 10 176 Z" fill="#FFFFFF" />
+    <path d="M 203 52 Q 127 123 45 212 Q 134 134 198 61 Z" fill="#FFFFFF" />
+    <path d="M 198 61 L 250 61 L 234 134 Q 231 150 215 150 L 200 150 L 244 203 L 196 203 Q 190 203 187 198 L 158 156 L 137 156 L 122 197 Q 120 203 113 203 L 56 203 L 139 120 L 205 120 L 205 96 L 163 96 Z" fill="#F21B2D" />
+  
+  </g>
+</svg>

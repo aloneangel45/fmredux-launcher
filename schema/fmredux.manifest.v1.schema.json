@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fmredux.com/schemas/fmredux.manifest.v1.schema.json",
+  "title": "FMRedux Mod Manifest v1",
+  "description": "Standard package manifest for FMRedux Launcher across Football Manager versions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "name",
+    "version",
+    "author",
+    "category",
+    "game",
+    "install",
+    "license",
+    "access",
+    "executesCode",
+    "files"
+  ],
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$",
+      "description": "Reverse-domain style unique mod ID, e.g. fmredux.turkce-spiker"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 120
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[a-zA-Z0-9.-]+)?$"
+    },
+    "author": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 80
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "plugin",
+        "ui",
+        "skin",
+        "facepack",
+        "logopack",
+        "kitpack",
+        "stadium",
+        "camera",
+        "tactic",
+        "data",
+        "tool",
+        "modpack"
+      ]
+    },
+    "game": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fm"],
+      "properties": {
+        "fm": { "type": "string", "pattern": "^(24|25|26|27|28)$" },
+        "buildMin": { "type": "string" },
+        "buildMax": { "type": "string" }
+      }
+    },
+    "requires": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bepinex": { "type": "string" },
+        "mods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string" },
+              "version": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "install": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": {
+            "type": "string",
+            "pattern": "^(BepInEx/(plugins|config|patchers)/|data/|skins/|graphics/|editor data/|tactics/)"
+          },
+          "overwrite": {
+            "type": "string",
+            "enum": ["always", "ifMissing", "never"],
+            "default": "always"
+          }
+        }
+      }
+    },
+    "configFile": {
+      "type": "string",
+      "pattern": "^BepInEx/config/[a-zA-Z0-9._-]+\\.cfg$"
+    },
+    "configSchema": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "label", "fields"],
+            "properties": {
+              "name": { "type": "string" },
+              "label": { "type": "string" },
+              "labelEn": { "type": "string" },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["key", "label", "type"],
+                  "properties": {
+                    "key": { "type": "string" },
+                    "label": { "type": "string" },
+                    "labelEn": { "type": "string" },
+                    "description": { "type": "string" },
+                    "type": {
+                      "type": "string",
+                      "enum": ["boolean", "slider", "number", "select", "text"]
+                    },
+                    "min": { "type": "number" },
+                    "max": { "type": "number" },
+                    "step": { "type": "number" },
+                    "options": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1
+    },
+    "access": {
+      "type": "string",
+      "enum": ["public", "earlyAccess", "plus", "paid"]
+    },
+    "containsLicensedAssets": {
+      "type": "boolean",
+      "default": false
+    },
+    "executesCode": {
+      "type": "boolean"
+    },
+    "supportUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "homepageUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "changelog": {
+      "type": "string"
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256", "size"],
+        "properties": {
+          "path": { "type": "string" },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "size": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^ed25519:[A-Za-z0-9+/=]+$"
+    }
+  }
+}

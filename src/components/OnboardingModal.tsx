@@ -1,0 +1,180 @@
+import React, { useState } from "react";
+import { AlertTriangle, CheckCircle2, FolderPlus, FolderSearch, Rocket, ShieldCheck } from "lucide-react";
+import type { BootstrapResponse, CatalogItem } from "../types";
+import type { Translation } from "../i18n/tr";
+
+interface OnboardingModalProps {
+  t: Translation;
+  boot: BootstrapResponse;
+  catalog: CatalogItem[];
+  onPickGameDir: () => Promise<void>;
+  onInstallBepInEx: () => Promise<void>;
+  onInstallSpiker: () => Promise<void>;
+  onInstallLocalZip: () => Promise<void>;
+  onFinish: () => Promise<void>;
+}
+
+export const OnboardingModal: React.FC<OnboardingModalProps> = ({
+  t,
+  boot,
+  catalog,
+  onPickGameDir,
+  onInstallBepInEx,
+  onInstallSpiker,
+  onInstallLocalZip,
+  onFinish,
+}) => {
+  const [step, setStep] = useState(1);
+  const [busy, setBusy] = useState(false);
+
+  const spikerInstalled = boot.state.installedMods.some((m) => m.id === "fmredux.turkce-spiker");
+  const spikerCat = catalog.find((c) => c.id === "fmredux.turkce-spiker");
+  const canOneClickSpiker = !!(spikerCat?.downloadUrl || spikerCat?.localSourceDir);
+  const gameDirValid = boot.state.gameDir.trim().length > 0;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-6">
+      <div className="surface-card rounded-[26px] w-full max-w-xl p-7 space-y-6 border border-white/10 shadow-[0_32px_80px_-20px_rgba(0,0,0,0.85)]">
+        <div className="flex items-center justify-between">
+          <img src="/brand/wordmark-dark.svg" alt="FMRedux" className="h-6 w-auto" />
+          <span className="font-label text-xs font-extrabold uppercase tracking-widest text-[var(--accent)]">
+            {t.onboarding.stepLabel(step, 2)}
+          </span>
+        </div>
+
+        {step === 1 && (
+          <div className="space-y-4">
+            <h2 className="font-display font-black text-2xl">{t.onboarding.step1Title}</h2>
+            <p className="text-sm text-[var(--text-secondary)]">{t.onboarding.step1Desc}</p>
+            <div className="surface-elevated rounded-2xl p-4 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-muted)]">{t.onboarding.gameDirLabel}</span>
+                <button
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await onPickGameDir();
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="text-[var(--accent)] font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <FolderSearch className="w-3.5 h-3.5" />{" "}
+                  {gameDirValid ? t.onboarding.changeBtn : t.onboarding.pickBtn}
+                </button>
+              </div>
+              {gameDirValid ? (
+                <div className="font-semibold break-all text-white">{boot.state.gameDir}</div>
+              ) : (
+                <div className="flex items-center gap-2 text-amber-300 font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{t.onboarding.gameNotFound}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 ${boot.bepinex.installed ? "text-emerald-400" : "text-amber-400"}`}
+                  />
+                  <span>
+                    {boot.bepinex.installed ? t.onboarding.bepReady : t.onboarding.bepMissing}
+                  </span>
+                </div>
+                {!boot.bepinex.installed && gameDirValid && (
+                  <button
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        await onInstallBepInEx();
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="px-3 py-1 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    {busy ? t.settings.bepInstalling : t.onboarding.installBepNow}
+                  </button>
+                )}
+              </div>
+            </div>
+            <button
+              onClick={() => setStep(2)}
+              className="fmredux-launch-btn w-full py-3 rounded-full text-white font-display font-bold cursor-pointer"
+            >
+              {t.onboarding.continueBtn}
+            </button>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="space-y-4">
+            <h2 className="font-display font-black text-2xl">{t.onboarding.step2Title}</h2>
+            <p className="text-sm text-[var(--text-secondary)]">
+              {canOneClickSpiker ? t.onboarding.step2DescAvailable : t.onboarding.step2DescLocal}
+            </p>
+            <div className="surface-elevated rounded-2xl p-4 flex items-center justify-between gap-4">
+              <div>
+                <div className="font-bold text-sm">
+                  {spikerInstalled ? t.onboarding.spikerInstalledTitle : t.onboarding.spikerReadyTitle}
+                </div>
+                <div className="text-xs text-[var(--text-muted)]">{t.onboarding.spikerSub}</div>
+              </div>
+              {spikerInstalled ? (
+                <span className="px-3.5 py-1.5 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-bold flex items-center gap-1">
+                  <ShieldCheck className="w-4 h-4" /> {t.onboarding.installedBadge}
+                </span>
+              ) : canOneClickSpiker ? (
+                <button
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await onInstallSpiker();
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="fmredux-launch-btn px-4 py-2 rounded-full text-white text-xs font-display font-bold cursor-pointer"
+                >
+                  {busy ? t.library.installing : t.onboarding.oneClickInstall}
+                </button>
+              ) : (
+                <button
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await onInstallLocalZip();
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-full bg-white/[0.08] hover:bg-[var(--accent)] text-white text-xs font-display font-bold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" /> {t.onboarding.pickZipInstall}
+                </button>
+              )}
+            </div>
+            <button
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await onFinish();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="fmredux-launch-btn w-full py-3 rounded-full text-white font-display font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Rocket className="w-4 h-4" /> {t.onboarding.finishBtn}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

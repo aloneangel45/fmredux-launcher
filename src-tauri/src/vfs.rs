@@ -1,0 +1,660 @@
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use walkdir::WalkDir;
+
+use crate::manifest::{
+    OverwriteMode, normalize_rel_slashes, validate_rel_no_traversal, validate_target_rel_path,
+};
+use crate::state::{DeployedLink, InstalledMod, LauncherState, LinkMethod, SnapshotRecord};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileConflict {
+    pub target_rel: String,
+    pub mod_ids: Vec<String>,
+    pub winner_mod_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncResult {
+    pub deployed_count: usize,
+    pub removed_count: usize,
+    pub method_summary: LinkMethod,
+    pub conflicts: Vec<FileConflict>,
+}
+
+fn backup_subpath(target_rel: &str) -> String {
+    let norm = normalize_rel_slashes(target_rel);
+    if let Some(rest) = norm.strip_prefix("$docs/") {
+        format!("_docs/{rest}")
+    } else if let Some(rest) = norm.strip_prefix("$DOCS/") {
+        format!("_docs/{rest}")
+    } else {
+        norm
+    }
+}
+
+fn is_skipped_package_helper(rel_str: &str) -> bool {
+    let lower = rel_str.to_ascii_lowercase();
+    lower == "fmredux.json"
+        || lower == "kurulum.md"
+        || lower.ends_with(".bat")
+        || lower.ends_with(".cmd")
+        || lower.ends_with(".ps1")
+}
+
+pub fn compute_mod_file_mappings(
+    installed: &InstalledMod,
+) -> Result<Vec<(PathBuf, String, OverwriteMode)>, String> {
+    let ver = installed
+        .versions
+        .iter()
+        .find(|v| v.version == installed.active_version)
+        .ok_or_else(|| format!("Aktif sürüm bulunamadı: {}", installed.id))?;
+    let pkg_dir = PathBuf::from(&ver.package_dir);
+    if !pkg_dir.exists() {
+        return Err(format!("Paket klasörü eksik: {}", ver.package_dir));
+    }
+
+    let mut mappings = Vec::new();
+    for rule in &ver.manifest.install {
+        let from_norm = normalize_rel_slashes(&rule.from);
+        let to_norm = normalize_rel_slashes(&rule.to);
+        let src_base = if from_norm.is_empty() || from_norm == "." {
+            pkg_dir.clone()
+        } else {
+            let safe_from = validate_rel_no_traversal(&from_norm)?;
+            pkg_dir.join(safe_from)
+        };
+        if !src_base.exists() {
+            continue;
+        }
+        if src_base.is_dir() && pkg_dir.join(".fmrpack_mount").exists() {
+            let target_rel = to_norm.trim_end_matches('/').to_string();
+            validate_target_rel_path(&format!("{target_rel}/config.xml"))?;
+            mappings.push((src_base, target_rel, rule.overwrite.clone()));
+        } else if src_base.is_file() {
+            let file_name = src_base
+                .file_name()
+                .ok_or("Dosya adı yok")?
+                .to_string_lossy()
+                .to_string();
+            let target_rel = if to_norm.ends_with('/') {
+                format!("{to_norm}{file_name}")
+            } else {
+                to_norm.clone()
+            };
+            validate_target_rel_path(&target_rel)?;
+            mappings.push((src_base, target_rel, rule.overwrite.clone()));
+        } else {
+            for entry in WalkDir::new(&src_base).into_iter().filter_map(|e| e.ok()) {
+                if entry.path_is_symlink() || !entry.file_type().is_file() {
+                    continue;
+                }
+                let abs = entry.path().to_path_buf();
+                let rel = abs
+                    .strip_prefix(&src_base)
+                    .map_err(|e| format!("Prefix hatası: {e}"))?;
+                let rel_str = normalize_rel_slashes(&rel.to_string_lossy());
+                if is_skipped_package_helper(&rel_str) {
+                    continue;
+                }
+                let target_rel = if to_norm.ends_with('/') {
+                    format!("{to_norm}{rel_str}")
+                } else {
+                    format!("{to_norm}/{rel_str}")
+                };
+                validate_target_rel_path(&target_rel)?;
+                mappings.push((abs, target_rel, rule.overwrite.clone()));
+            }
+        }
+    }
+    Ok(mappings)
+}
+
+pub fn detect_conflicts(state: &LauncherState) -> Vec<FileConflict> {
+    let enabled_ids: Vec<String> = state
+        .active_profile()
+        .map(|p| p.enabled_mods.clone())
+        .unwrap_or_default();
+
+    let mut by_target: HashMap<String, Vec<String>> = HashMap::new();
+    for mod_id in &enabled_ids {
+        if let Some(m) = state.installed_mods.iter().find(|x| &x.id == mod_id) {
+            if let Ok(maps) = compute_mod_file_mappings(m) {
+                for (_, target_rel, _) in maps {
+                    let key = target_rel.to_ascii_lowercase();
+                    let list = by_target.entry(key).or_default();
+                    if !list.contains(mod_id) {
+                        list.push(mod_id.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    for (target, mods) in by_target {
+        if mods.len() > 1 {
+            let winner = mods.last().cloned().unwrap_or_default();
+            out.push(FileConflict {
+                target_rel: target,
+                mod_ids: mods,
+                winner_mod_id: winner,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.target_rel.cmp(&b.target_rel));
+    out
+}
+
+fn format_dir_create_err(prefix: &str, e: std::io::Error) -> String {
+    if matches!(e.raw_os_error(), Some(2) | Some(5)) {
+        format!(
+            "{prefix}: {e} — Windows Güvenliği (Denetimli Klasör Erişimi / Fidye Yazılımı Koruması) veya antivirüs klasör oluşturmayı engelliyor olabilir; FMReduxLauncher.exe'ye izin verip tekrar deneyin."
+        )
+    } else {
+        format!("{prefix}: {e}")
+    }
+}
+
+/// Creates an NTFS directory junction at `dst_junction` pointing to `src_dir` (0 extra bytes, ~1ms).
+/// Refuses to overwrite a real non-junction folder so existing user packs are never wiped.
+pub fn mount_junction(src_dir: &Path, dst_junction: &Path) -> Result<(), String> {
+    if !src_dir.is_dir() {
+        return Err(format!(
+            "Paylaşılacak kaynak klasör bulunamadı: {}",
+            src_dir.display()
+        ));
+    }
+    if let Some(parent) = dst_junction.parent() {
+        fs::create_dir_all(parent).map_err(|e| format_dir_create_err("Hedef klasör hatası", e))?;
+    }
+    if junction::exists(dst_junction).unwrap_or(false) {
+        let _ = junction::delete(dst_junction);
+        let _ = fs::remove_dir(dst_junction);
+    } else if dst_junction.exists() {
+        return Err(format!(
+            "Hedef konumda zaten mevcut bir klasör var (üzerine yazılmadı): {}",
+            dst_junction.display()
+        ));
+    }
+    junction::create(src_dir, dst_junction).map_err(|e| {
+        format!(
+            "Klasör bağlantısı (junction) oluşturulamadı {:?} -> {:?}: {e}",
+            src_dir, dst_junction
+        )
+    })
+}
+
+/// Safely removes ONLY an NTFS directory junction reparse point without touching Library source files.
+pub fn unmount_junction_only(dst_junction: &Path) -> Result<bool, String> {
+    if junction::exists(dst_junction).unwrap_or(false) {
+        junction::delete(dst_junction)
+            .map_err(|e| format!("Junction kaldırılamadı {:?}: {e}", dst_junction))?;
+        let _ = fs::remove_dir(dst_junction);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn link_file_smart(src: &Path, dst: &Path) -> Result<LinkMethod, String> {
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| format_dir_create_err("Hedef klasör hatası", e))?;
+    }
+    if src.is_dir() {
+        if junction::exists(dst).unwrap_or(false) {
+            let _ = junction::delete(dst);
+            let _ = fs::remove_dir(dst);
+        } else if dst.exists() {
+            let _ = fs::remove_dir_all(dst);
+        }
+        junction::create(src, dst)
+            .map_err(|e| format!("Klasör bağlantısı (junction) oluşturulamadı {:?} -> {:?}: {e}", src, dst))?;
+        return Ok(LinkMethod::Symlink);
+    }
+    if dst.exists() || fs::symlink_metadata(dst).is_ok() {
+        let _ = fs::remove_file(dst);
+    }
+    if fs::hard_link(src, dst).is_ok() {
+        return Ok(LinkMethod::Hardlink);
+    }
+    #[cfg(windows)]
+    {
+        if std::os::windows::fs::symlink_file(src, dst).is_ok() {
+            return Ok(LinkMethod::Symlink);
+        }
+    }
+    fs::copy(src, dst).map_err(|e| format!("Dosya kopyalanamadı {:?} -> {:?}: {e}", src, dst))?;
+    Ok(LinkMethod::CopyFallback)
+}
+
+fn remove_empty_parents(file_path: &Path, stop_at: &Path) {
+    let mut cur = file_path.parent();
+    while let Some(dir) = cur {
+        if dir == stop_at || !dir.starts_with(stop_at) {
+            break;
+        }
+        let is_empty = fs::read_dir(dir)
+            .map(|mut it| it.next().is_none())
+            .unwrap_or(false);
+        if is_empty {
+            let _ = fs::remove_dir(dir);
+            cur = dir.parent();
+        } else {
+            break;
+        }
+    }
+}
+
+fn cleanup_deployed_links(
+    state: &LauncherState,
+    links: &[DeployedLink],
+    game_dir: &Path,
+    docs_dir: &Path,
+    lib_dir: &Path,
+) -> usize {
+    let mut removed_count = 0usize;
+    for link in links {
+        let Ok(target_abs) = state.resolve_validated_target_path(&link.target_rel) else {
+            continue;
+        };
+        if junction::exists(&target_abs).unwrap_or(false) {
+            let _ = junction::delete(&target_abs);
+            let _ = fs::remove_dir(&target_abs);
+            removed_count += 1;
+        } else if target_abs.exists() || fs::symlink_metadata(&target_abs).is_ok() {
+            let _ = fs::remove_file(&target_abs);
+            removed_count += 1;
+        }
+        let bak_sub = backup_subpath(&link.target_rel);
+        let orig_bak = lib_dir.join("originals").join(&bak_sub);
+        if link.backed_up_original && orig_bak.exists() && !target_abs.exists() {
+            if let Some(parent) = target_abs.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::copy(&orig_bak, &target_abs);
+        } else {
+            let stop_root = if link.target_rel.to_ascii_lowercase().starts_with("$docs/") {
+                docs_dir
+            } else {
+                game_dir
+            };
+            remove_empty_parents(&target_abs, stop_root);
+        }
+    }
+    removed_count
+}
+
+pub fn take_snapshot(state: &mut LauncherState, reason: &str) -> String {
+    let id = format!("snap-{}", Utc::now().format("%Y%m%d-%H%M%S-%3f"));
+    let prev_profile = if state.last_synced_profile_id.is_empty() {
+        state.active_profile_id.clone()
+    } else {
+        state.last_synced_profile_id.clone()
+    };
+    state.snapshots.push(SnapshotRecord {
+        id: id.clone(),
+        created_at: Utc::now().to_rfc3339(),
+        reason: reason.to_string(),
+        active_profile_id: prev_profile,
+        enabled_mods_before: state.last_synced_enabled_mods.clone(),
+        links_before: state.active_links.clone(),
+    });
+    if state.snapshots.len() > 12 {
+        let overflow = state.snapshots.len() - 12;
+        state.snapshots.drain(0..overflow);
+    }
+    id
+}
+
+pub fn sync_active_profile(state: &mut LauncherState, reason: &str) -> Result<SyncResult, String> {
+    let game_dir = PathBuf::from(&state.game_dir);
+    let lib_dir = PathBuf::from(&state.library_dir);
+    let docs_dir = state.effective_fm_docs_dir();
+    if state.game_dir.trim().is_empty() || !game_dir.exists() {
+        return Err("Oyun klasörü bulunamadı. Lütfen Ayarlar'dan FM27 klasörünü seçin.".into());
+    }
+
+    let snap_id = take_snapshot(state, reason);
+    let backup_root = lib_dir.join("backups").join(&snap_id);
+
+    // 1. Remove previously deployed active links (restore original backup if one existed)
+    let old_links = std::mem::take(&mut state.active_links);
+    let removed_count = cleanup_deployed_links(state, &old_links, &game_dir, &docs_dir, &lib_dir);
+
+    // 2. Deploy all enabled mods in active profile order
+    let enabled_ids: Vec<String> = state
+        .active_profile()
+        .map(|p| p.enabled_mods.clone())
+        .unwrap_or_default();
+    let conflicts = detect_conflicts(state);
+
+    let mut deployed_count = 0usize;
+    let mut method_summary = LinkMethod::Hardlink;
+    let mut new_links: Vec<DeployedLink> = Vec::new();
+
+    for mod_id in &enabled_ids {
+        let Some(m) = state.installed_mods.iter().find(|x| &x.id == mod_id) else {
+            continue;
+        };
+        let mappings = match compute_mod_file_mappings(m) {
+            Ok(mp) => mp,
+            Err(err) => {
+                cleanup_deployed_links(state, &new_links, &game_dir, &docs_dir, &lib_dir);
+                let _ = state.save();
+                return Err(err);
+            }
+        };
+        for (src_abs, target_rel, overwrite) in mappings {
+            let target_abs = match state.resolve_validated_target_path(&target_rel) {
+                Ok(p) => p,
+                Err(err) => {
+                    cleanup_deployed_links(state, &new_links, &game_dir, &docs_dir, &lib_dir);
+                    let _ = state.save();
+                    return Err(err);
+                }
+            };
+
+            let already_tracked_here = new_links
+                .iter()
+                .position(|l| l.target_rel.eq_ignore_ascii_case(&target_rel));
+
+            let bak_sub = backup_subpath(&target_rel);
+            if !src_abs.is_dir() && target_abs.exists() && already_tracked_here.is_none() {
+                match overwrite {
+                    OverwriteMode::Never | OverwriteMode::IfMissing => {
+                        continue;
+                    }
+                    OverwriteMode::Always => {
+                        let orig_bak = lib_dir.join("originals").join(&bak_sub);
+                        if !orig_bak.exists() {
+                            if let Some(p) = orig_bak.parent() {
+                                let _ = fs::create_dir_all(p);
+                            }
+                            let _ = fs::copy(&target_abs, &orig_bak);
+                        }
+                        let snap_bak = backup_root.join(&bak_sub);
+                        if let Some(p) = snap_bak.parent() {
+                            let _ = fs::create_dir_all(p);
+                        }
+                        let _ = fs::copy(&target_abs, &snap_bak);
+                    }
+                }
+            }
+
+            let method = match link_file_smart(&src_abs, &target_abs) {
+                Ok(mth) => mth,
+                Err(err) => {
+                    cleanup_deployed_links(state, &new_links, &game_dir, &docs_dir, &lib_dir);
+                    let _ = state.save();
+                    return Err(err);
+                }
+            };
+            if method == LinkMethod::CopyFallback {
+                method_summary = LinkMethod::CopyFallback;
+            } else if method == LinkMethod::Symlink && method_summary == LinkMethod::Hardlink {
+                method_summary = LinkMethod::Symlink;
+            }
+
+            let orig_exists = lib_dir.join("originals").join(&bak_sub).exists();
+            let entry = DeployedLink {
+                mod_id: m.id.clone(),
+                version: m.active_version.clone(),
+                target_rel,
+                source_abs: src_abs.to_string_lossy().to_string(),
+                method,
+                backed_up_original: orig_exists,
+            };
+
+            if let Some(idx) = already_tracked_here {
+                new_links[idx] = entry;
+            } else {
+                new_links.push(entry);
+            }
+            deployed_count += 1;
+        }
+    }
+
+    state.active_links = new_links;
+    state.last_synced_profile_id = state.active_profile_id.clone();
+    state.last_synced_enabled_mods = enabled_ids;
+    state.save()?;
+
+    Ok(SyncResult {
+        deployed_count,
+        removed_count,
+        method_summary,
+        conflicts,
+    })
+}
+
+pub fn rollback_last_snapshot(state: &mut LauncherState) -> Result<SyncResult, String> {
+    let snap = state
+        .snapshots
+        .pop()
+        .ok_or_else(|| "Geri alınacak snapshot bulunamadı.".to_string())?;
+    state.active_profile_id = snap.active_profile_id.clone();
+    if let Some(prof) = state
+        .profiles
+        .iter_mut()
+        .find(|p| p.id == snap.active_profile_id)
+    {
+        prof.enabled_mods = snap.enabled_mods_before.clone();
+    }
+    let game_dir = PathBuf::from(&state.game_dir);
+    let lib_dir = PathBuf::from(&state.library_dir);
+    let docs_dir = state.effective_fm_docs_dir();
+
+    let old_links = std::mem::take(&mut state.active_links);
+    let removed_count = cleanup_deployed_links(state, &old_links, &game_dir, &docs_dir, &lib_dir);
+
+    let mut deployed_count = 0usize;
+    let mut method_summary = LinkMethod::Hardlink;
+    let mut restored_links = Vec::new();
+    for link in snap.links_before {
+        let src = PathBuf::from(&link.source_abs);
+        if !src.exists() {
+            continue;
+        }
+        let Ok(dst) = state.resolve_validated_target_path(&link.target_rel) else {
+            continue;
+        };
+        let method = link_file_smart(&src, &dst)?;
+        if method == LinkMethod::CopyFallback {
+            method_summary = LinkMethod::CopyFallback;
+        }
+        deployed_count += 1;
+        restored_links.push(DeployedLink { method, ..link });
+    }
+    state.active_links = restored_links;
+    state.last_synced_profile_id = state.active_profile_id.clone();
+    state.last_synced_enabled_mods = state
+        .active_profile()
+        .map(|p| p.enabled_mods.clone())
+        .unwrap_or_default();
+    let conflicts = detect_conflicts(state);
+    state.save()?;
+
+    Ok(SyncResult {
+        deployed_count,
+        removed_count,
+        method_summary,
+        conflicts,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest::*;
+    use crate::state::InstalledModVersion;
+    use tempfile::tempdir;
+
+    #[test]
+    fn hardlink_toggle_backup_and_rollback_isolated() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("FM27");
+        let lib_dir = tmp.path().join("FMReduxLibrary");
+        fs::create_dir_all(game_dir.join("BepInEx/plugins/TestMod")).unwrap();
+        fs::write(
+            game_dir.join("BepInEx/plugins/TestMod/Test.dll"),
+            b"OLD_ORIGINAL",
+        )
+        .unwrap();
+
+        let pkg_dir = lib_dir.join("packages/test.mod/1.0.0");
+        fs::create_dir_all(&pkg_dir).unwrap();
+        fs::write(pkg_dir.join("Test.dll"), b"NEW_MOD_DLL").unwrap();
+
+        let manifest = ModManifest {
+            schema: 1,
+            id: "test.mod".into(),
+            name: "Test Mod".into(),
+            summary: None,
+            version: "1.0.0".into(),
+            author: "tester".into(),
+            category: ModCategory::Plugin,
+            game: GameCompat {
+                fm: "27".into(),
+                build_min: None,
+                build_max: None,
+            },
+            requires: ModRequires::default(),
+            conflicts: vec![],
+            install: vec![InstallRule {
+                from: "".into(),
+                to: "BepInEx/plugins/TestMod/".into(),
+                overwrite: OverwriteMode::Always,
+            }],
+            config_file: None,
+            config_schema: None,
+            license: "free".into(),
+            access: AccessTier::Public,
+            contains_licensed_assets: false,
+            executes_code: true,
+            support_url: None,
+            homepage_url: None,
+            changelog: None,
+            files: vec![ManifestFile {
+                path: "Test.dll".into(),
+                sha256: "0".repeat(64),
+                size: 11,
+            }],
+            signature: None,
+        };
+
+        let mut st = LauncherState::new_default(&game_dir, &lib_dir);
+        st.installed_mods.push(InstalledMod {
+            id: "test.mod".into(),
+            name: "Test Mod".into(),
+            author: "tester".into(),
+            category: ModCategory::Plugin,
+            active_version: "1.0.0".into(),
+            versions: vec![InstalledModVersion {
+                version: "1.0.0".into(),
+                package_dir: pkg_dir.to_string_lossy().to_string(),
+                manifest,
+                trust: TrustLevel::Verified,
+                installed_at: "now".into(),
+            }],
+            auto_update: true,
+            support_url: None,
+            multi_fm_graphics: false,
+            enabled_targets: vec!["fm27".into()],
+        });
+        st.active_profile_mut()
+            .unwrap()
+            .enabled_mods
+            .push("test.mod".into());
+
+        // Deploy mod
+        let res = sync_active_profile(&mut st, "enable test.mod").unwrap();
+        assert_eq!(res.deployed_count, 1);
+        assert_eq!(res.method_summary, LinkMethod::Hardlink);
+        assert_eq!(
+            fs::read(game_dir.join("BepInEx/plugins/TestMod/Test.dll")).unwrap(),
+            b"NEW_MOD_DLL"
+        );
+
+        // Disable mod -> original file restored!
+        st.active_profile_mut().unwrap().enabled_mods.clear();
+        sync_active_profile(&mut st, "disable test.mod").unwrap();
+        assert_eq!(
+            fs::read(game_dir.join("BepInEx/plugins/TestMod/Test.dll")).unwrap(),
+            b"OLD_ORIGINAL"
+        );
+
+        // Rollback -> mod re-enabled!
+        rollback_last_snapshot(&mut st).unwrap();
+        assert_eq!(
+            fs::read(game_dir.join("BepInEx/plugins/TestMod/Test.dll")).unwrap(),
+            b"NEW_MOD_DLL"
+        );
+        assert!(st.active_profile().unwrap().enabled_mods.contains(&"test.mod".to_string()));
+    }
+
+    #[test]
+    fn detects_file_conflicts_between_enabled_mods() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("FM27");
+        let lib_dir = tmp.path().join("FMReduxLibrary");
+        for id in ["mod.a", "mod.b"] {
+            let p = lib_dir.join(format!("packages/{id}/1.0.0"));
+            fs::create_dir_all(&p).unwrap();
+            fs::write(p.join("shared.dll"), id.as_bytes()).unwrap();
+        }
+        let mk = |id: &str| InstalledMod {
+            id: id.into(),
+            name: id.into(),
+            author: "t".into(),
+            category: ModCategory::Plugin,
+            active_version: "1.0.0".into(),
+            versions: vec![InstalledModVersion {
+                version: "1.0.0".into(),
+                package_dir: lib_dir.join(format!("packages/{id}/1.0.0")).to_string_lossy().to_string(),
+                manifest: ModManifest {
+                    schema: 1,
+                    id: id.into(),
+                    name: id.into(),
+                    summary: None,
+                    version: "1.0.0".into(),
+                    author: "t".into(),
+                    category: ModCategory::Plugin,
+                    game: GameCompat { fm: "27".into(), build_min: None, build_max: None },
+                    requires: ModRequires::default(),
+                    conflicts: vec![],
+                    install: vec![InstallRule { from: "".into(), to: "BepInEx/plugins/Same/".into(), overwrite: OverwriteMode::Always }],
+                    config_file: None,
+                    config_schema: None,
+                    license: "free".into(),
+                    access: AccessTier::Public,
+                    contains_licensed_assets: false,
+                    executes_code: true,
+                    support_url: None,
+                    homepage_url: None,
+                    changelog: None,
+                    files: vec![ManifestFile { path: "shared.dll".into(), sha256: "0".repeat(64), size: 5 }],
+                    signature: None,
+                },
+                trust: TrustLevel::LocalUnsigned,
+                installed_at: "now".into(),
+            }],
+            auto_update: true,
+            support_url: None,
+            multi_fm_graphics: false,
+            enabled_targets: vec!["fm27".into()],
+        };
+        let mut st = LauncherState::new_default(&game_dir, &lib_dir);
+        st.installed_mods.push(mk("mod.a"));
+        st.installed_mods.push(mk("mod.b"));
+        st.active_profile_mut().unwrap().enabled_mods = vec!["mod.a".into(), "mod.b".into()];
+        let conflicts = detect_conflicts(&st);
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].winner_mod_id, "mod.b");
+    }
+}
