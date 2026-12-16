@@ -409,59 +409,93 @@ pub async fn install_bepinex_online(
     }
     let _in_flight = acquire_in_flight_guard()?;
 
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("FMReduxLauncher/", env!("CARGO_PKG_VERSION")))
-        .timeout(std::time::Duration::from_secs(120))
-        .build()
-        .map_err(|e| format!("HTTP istemcisi kurulamadı: {e}"))?;
+    let client = crate::security::build_resilient_http_client(25, Some(45), None)?;
 
-    let url = resolve_latest_bepinex_be_url(&client).await?;
+    // Prefer our Cloudflare R2 edge mirror if available, seamlessly falling back to builds.bepinex.dev
+    let cdn_mirror = "https://cdn.fmredux.com/runtime/BepInEx-Unity.IL2CPP-win-x64.zip";
+    let url = match client.head(cdn_mirror).send().await {
+        Ok(r) if r.status().is_success() => cdn_mirror.to_string(),
+        _ => resolve_latest_bepinex_be_url(&client).await?,
+    };
     let mut last_err = String::new();
 
-    for attempt in 1..=2u8 {
-        let resp = match client.get(&url).send().await {
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_zip = std::env::temp_dir().join(format!(
+        "fmredux_bepinex_{}_{}.zip.part",
+        std::process::id(),
+        seq
+    ));
+    let mut downloaded: u64 = 0;
+    let mut total: u64 = 0;
+    let started = std::time::Instant::now();
+    let mut last_emit = std::time::Instant::now();
+
+    const MAX_ATTEMPTS: u8 = 6;
+    for attempt in 1..=MAX_ATTEMPTS {
+        let mut req = client.get(&url);
+        if downloaded > 0 {
+            req = req.header(reqwest::header::RANGE, format!("bytes={downloaded}-"));
+        }
+        let resp = match req.send().await {
             Ok(r) => r,
             Err(e) => {
-                last_err = format!("BepInEx indirilemedi: {e}");
-                if attempt == 1 {
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                last_err = crate::security::format_network_error("BepInEx indirilemedi", &e);
+                if attempt < MAX_ATTEMPTS {
+                    tokio::time::sleep(std::time::Duration::from_secs((attempt as u64).min(4))).await;
                     continue;
                 }
+                let _ = fs::remove_file(&tmp_zip);
                 return Err(last_err);
             }
         };
-        if !resp.status().is_success() {
-            last_err = format!("BepInEx sunucusu HTTP {} döndü", resp.status());
-            if attempt == 1 {
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let status = resp.status();
+        if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE && total > 0 && downloaded >= total {
+            break;
+        }
+        if !status.is_success() {
+            last_err = format!("BepInEx sunucusu HTTP {} döndü", status);
+            if attempt < MAX_ATTEMPTS {
+                tokio::time::sleep(std::time::Duration::from_secs((attempt as u64).min(4))).await;
                 continue;
             }
+            let _ = fs::remove_file(&tmp_zip);
             return Err(last_err);
         }
-        let total = resp.content_length().unwrap_or(0);
+
+        let is_partial = status == reqwest::StatusCode::PARTIAL_CONTENT;
+        if is_partial {
+            if total == 0 {
+                total = downloaded + resp.content_length().unwrap_or(0);
+            }
+        } else {
+            downloaded = 0;
+            total = resp.content_length().unwrap_or(0);
+        }
         if total > MAX_BEPINEX_DOWNLOAD_BYTES {
+            let _ = fs::remove_file(&tmp_zip);
             return Err("BepInEx arşivi beklenen boyut sınırını aşıyor.".into());
         }
 
-        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp_zip = std::env::temp_dir().join(format!(
-            "fmredux_bepinex_{}_{}.zip.part",
-            std::process::id(),
-            seq
-        ));
-        let mut file =
-            File::create(&tmp_zip).map_err(|e| format!("Geçici dosya açılamadı: {e}"))?;
+        let mut file = if is_partial && downloaded > 0 {
+            fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&tmp_zip)
+                .map_err(|e| format!("Geçici dosya açılamadı: {e}"))?
+        } else {
+            File::create(&tmp_zip).map_err(|e| format!("Geçici dosya açılamadı: {e}"))?
+        };
         let mut stream = resp.bytes_stream();
-        let mut downloaded: u64 = 0;
-        let started = std::time::Instant::now();
-        let mut last_emit = std::time::Instant::now();
         let mut stream_err: Option<String> = None;
 
         while let Some(chunk) = stream.next().await {
             let data = match chunk {
                 Ok(d) => d,
                 Err(e) => {
-                    stream_err = Some(format!("BepInEx indirme akışı kesildi: {e}"));
+                    stream_err = Some(crate::security::format_network_error(
+                        "BepInEx indirme akışı kesildi",
+                        &e,
+                    ));
                     break;
                 }
             };
@@ -501,17 +535,6 @@ pub async fn install_bepinex_online(
             }
         }
 
-        if let Some(err) = stream_err {
-            drop(file);
-            let _ = fs::remove_file(&tmp_zip);
-            last_err = err;
-            if attempt == 1 {
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                continue;
-            }
-            return Err(last_err);
-        }
-
         if let Err(e) = file.flush().and_then(|()| file.sync_all()) {
             drop(file);
             let _ = fs::remove_file(&tmp_zip);
@@ -519,15 +542,25 @@ pub async fn install_bepinex_online(
         }
         drop(file);
 
-        if downloaded < 1024 || (total > 0 && downloaded != total) {
+        if let Some(err) = stream_err {
+            last_err = err;
+            if attempt < MAX_ATTEMPTS {
+                tokio::time::sleep(std::time::Duration::from_secs((attempt as u64).min(4))).await;
+                continue;
+            }
             let _ = fs::remove_file(&tmp_zip);
+            return Err(last_err);
+        }
+
+        if downloaded < 1024 || (total > 0 && downloaded != total) {
             last_err = format!(
                 "BepInEx indirmesi eksik tamamlandı ({downloaded}/{total} bayt). İnternet bağlantınızı kontrol edip tekrar deneyin."
             );
-            if attempt == 1 {
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            if attempt < MAX_ATTEMPTS {
+                tokio::time::sleep(std::time::Duration::from_secs((attempt as u64).min(4))).await;
                 continue;
             }
+            let _ = fs::remove_file(&tmp_zip);
             return Err(last_err);
         }
 
@@ -538,8 +571,9 @@ pub async fn install_bepinex_online(
             .unwrap_or(false);
         if !archive_ok {
             let _ = fs::remove_file(&tmp_zip);
+            downloaded = 0;
             last_err = "BepInEx arşivi doğrulamadan geçemedi (bozuk veya eksik ZIP). İnternet bağlantınızı kontrol edip tekrar deneyin.".into();
-            if attempt == 1 {
+            if attempt < MAX_ATTEMPTS {
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                 continue;
             }
@@ -555,8 +589,9 @@ pub async fn install_bepinex_online(
         match res? {
             Ok(status) => return Ok(status),
             Err(err) => {
+                downloaded = 0;
                 last_err = err;
-                if attempt == 1 {
+                if attempt < MAX_ATTEMPTS {
                     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                     continue;
                 }

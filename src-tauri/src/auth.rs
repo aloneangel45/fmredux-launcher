@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use crate::security::{atomic_write_bytes, validate_https_url};
 
 const SESSION_COOKIE_PREFIX: &str = "fmredux_session=";
-const USER_AGENT: &str = concat!("FMReduxLauncher/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,11 +153,7 @@ fn parse_user_value(v: &serde_json::Value) -> Option<AuthUser> {
 }
 
 fn build_auth_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(std::time::Duration::from_secs(timeout_secs))
-        .build()
-        .map_err(|e| format!("HTTP istemcisi kurulamadı: {e}"))
+    crate::security::build_resilient_http_client(10, None, Some(timeout_secs.max(8)))
 }
 
 async fn fetch_me_with_token(client: &reqwest::Client, base: &str, token: &str) -> Result<Option<AuthUser>, u16> {

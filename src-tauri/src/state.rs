@@ -412,6 +412,14 @@ pub fn save_bootstrap(ptr: &BootstrapPointer) -> Result<(), String> {
     crate::security::atomic_write_bytes(&p, json.as_bytes())
 }
 
+pub fn clear_bootstrap() {
+    let p = bootstrap_file_path();
+    let _ = fs::remove_file(&p);
+    if let Some(parent) = p.parent() {
+        let _ = fs::remove_dir(parent);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

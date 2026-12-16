@@ -290,6 +290,15 @@ fn cleanup_deployed_links(
     removed_count
 }
 
+/// Unmounts every FMRedux-deployed link/junction recorded in `state.active_links`
+/// and restores any backed-up stock game files.
+pub fn unmount_all_deployed_links(state: &LauncherState) -> usize {
+    let game_dir = PathBuf::from(&state.game_dir);
+    let docs_dir = state.effective_fm_docs_dir();
+    let lib_dir = PathBuf::from(&state.library_dir);
+    cleanup_deployed_links(state, &state.active_links, &game_dir, &docs_dir, &lib_dir)
+}
+
 pub fn take_snapshot(state: &mut LauncherState, reason: &str) -> String {
     let id = format!("snap-{}", Utc::now().format("%Y%m%d-%H%M%S-%3f"));
     let prev_profile = if state.last_synced_profile_id.is_empty() {

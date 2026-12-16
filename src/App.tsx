@@ -482,6 +482,14 @@ export function App() {
   };
 
   const runInstallBepInEx = async () => {
+    if (installBusyRef.current) {
+      showToast(
+        lang === "en"
+          ? "A mod download is currently in progress. Please install BepInEx once it finishes."
+          : "Aktif bir mod indirmesi devam ediyor; bitince BepInEx kurulumunu başlatın."
+      );
+      return;
+    }
     setBusyId("bep");
     try {
       await api.installBepInEx();
@@ -493,7 +501,7 @@ export function App() {
       setProgress(null);
       showToast(String(e));
     } finally {
-      setBusyId(null);
+      setBusyId((cur) => (cur === "bep" ? null : cur));
     }
   };
 

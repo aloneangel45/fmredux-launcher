@@ -15,6 +15,38 @@ export interface ReleaseEntry {
 
 export const LAUNCHER_CHANGELOG: ReleaseEntry[] = [
   {
+    version: "0.1.4",
+    date: "2026-12-16",
+    headlineTr: "Ağ & Bağlantı Kararlılığı, Epic Games Başlatma ve Hızlı BepInEx Kurulumu",
+    headlineEn: "Network & Connection Stability, Epic Games Launch & Fast BepInEx Setup",
+    items: [
+      {
+        titleTr: "Gelişmiş Ağ & Sertifika Uyumluluğu (HTTP/1.1 + IPv4 + Yerel Kökler)",
+        titleEn: "Enhanced Network & TLS Compatibility (HTTP/1.1 + IPv4 + Native Roots)",
+        descTr:
+          "GoodbyeDPI, VPN ve antivirüs HTTPS taraması kullanan sistemlerde yaşanan bağlantı kopmaları giderildi; tüm indirmeler ve API çağrıları daha kararlı hale getirildi.",
+        descEn:
+          "Resolved connection drops under DPI tools, VPNs, and antivirus HTTPS scanning with HTTP/1.1, IPv4 preference, and Windows native root certificates.",
+      },
+      {
+        titleTr: "Hızlı CDN Destekli & Kesintisiz BepInEx Kurulumu",
+        titleEn: "Fast CDN-Backed & Resumable BepInEx Setup",
+        descTr:
+          "BepInEx kurulumu yüksek hızlı yedek CDN ve kaldığı yerden devam eden indirme motoruyla güncellendi; aktif mod indirmeleriyle çakışma koruması eklendi.",
+        descEn:
+          "Upgraded BepInEx installation with a fast CDN mirror, resumable byte-range downloads, and concurrency protection during active mod downloads.",
+      },
+      {
+        titleTr: "Epic Games Doğrudan Başlatma & Temiz Kaldırma",
+        titleEn: "Native Epic Games Launch Protocol & Clean Uninstall",
+        descTr:
+          "Epic Games sürümünde oturum hatasına yol açan doğrudan başlatma düzeltildi; uygulama kaldırılırken yönetilen mod bağlantılarının temizlenmesi eklendi.",
+        descEn:
+          "Fixed Epic Games launch authentication via native launcher URI and added clean VFS link removal on full uninstall.",
+      },
+    ],
+  },
+  {
     version: "0.1.3",
     date: "2026-12-15",
     headlineTr: "Çoklu FM Desteği (FM27/24/23/22), Cut-Out Yüz Paketi & Otomatik Güncelleme",

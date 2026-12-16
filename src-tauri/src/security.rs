@@ -1,10 +1,66 @@
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::manifest::validate_rel_no_traversal;
+
+/// Builds a resilient HTTP client tailored for Turkish ISPs, GoodbyeDPI/Zapret,
+/// Cloudflare Edge, and antivirus HTTPS inspection (Windows native roots + HTTP/1.1 + IPv4).
+pub fn build_resilient_http_client(
+    connect_timeout_secs: u64,
+    read_timeout_secs: Option<u64>,
+    total_timeout_secs: Option<u64>,
+) -> Result<reqwest::Client, String> {
+    let mut b = reqwest::Client::builder()
+        .user_agent(concat!("FMReduxLauncher/", env!("CARGO_PKG_VERSION")))
+        .http1_only()
+        .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        .tcp_keepalive(Duration::from_secs(20))
+        .tcp_nodelay(true)
+        .pool_max_idle_per_host(0)
+        .connect_timeout(Duration::from_secs(connect_timeout_secs));
+    if let Some(rt) = read_timeout_secs {
+        b = b.read_timeout(Duration::from_secs(rt));
+    }
+    if let Some(tt) = total_timeout_secs {
+        b = b.timeout(Duration::from_secs(tt));
+    }
+    b.build()
+        .map_err(|e| format!("HTTP istemcisi kurulamadı: {e}"))
+}
+
+/// Formats a `reqwest::Error` with its root cause and an actionable GoodbyeDPI/DNS/AV hint.
+pub fn format_network_error(prefix: &str, err: &reqwest::Error) -> String {
+    use std::error::Error as _;
+    let mut details = Vec::new();
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = err.source();
+    let mut depth = 0;
+    while let Some(src) = cur {
+        let s = src.to_string();
+        if !s.is_empty() && !details.iter().any(|d| d == &s) {
+            details.push(s);
+        }
+        cur = src.source();
+        depth += 1;
+        if depth >= 4 {
+            break;
+        }
+    }
+    let root = if details.is_empty() {
+        err.to_string()
+    } else {
+        format!("{err} ({})", details.join(" -> "))
+    };
+    let hint = if err.is_connect() || err.is_timeout() || root.to_ascii_lowercase().contains("tls") || root.to_ascii_lowercase().contains("cert") {
+        " — GoodbyeDPI/VPN, DNS veya antivirüs HTTPS taraması bağlantıyı kesiyor olabilir; DNS'i 1.1.1.1 yapıp veya GoodbyeDPI'ı geçici kapatıp tekrar deneyin."
+    } else {
+        ""
+    };
+    format!("{prefix}: {root}{hint}")
+}
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 

@@ -7,7 +7,7 @@ const EN_CATALOG: Record<
   "fmredux.turkce-spiker": {
     name: "FM27 Turkish Live Commentary (Yalçın Çetin + Nihat Kahveci)",
     summary:
-      "4,326 mastered voice clips, 781 player names, dual-booth live match engine, and Süper Lig pre-match TV intro.",
+      "4,559 mastered voice clips, 781 player names, dual-booth live match engine, and Süper Lig pre-match TV intro. · Early naming structure credit: boka (newbieboka — sortitoutsi.net/content/78090)",
     changelog:
       "v5.4.0: Ed25519-signed launch release — dual-booth live commentary, 781 player calls, and Süper Lig TV pre-match intro.",
   },

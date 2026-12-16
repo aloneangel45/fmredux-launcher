@@ -349,11 +349,7 @@ pub fn dispatch_error_event(event: TelemetryEvent) {
 
 #[cfg(not(test))]
 async fn post_event_best_effort(event: &TelemetryEvent) -> Result<(), ()> {
-    let client = reqwest::Client::builder()
-        .user_agent(format!("FMReduxLauncher/{APP_VERSION}"))
-        .timeout(Duration::from_secs(4))
-        .build()
-        .map_err(|_| ())?;
+    let client = crate::security::build_resilient_http_client(5, None, Some(6)).map_err(|_| ())?;
     let _ = client
         .post(TELEMETRY_URL)
         .header("Content-Type", "application/json")
@@ -465,11 +461,7 @@ pub fn build_usage_event(
 
 #[cfg(not(test))]
 async fn post_usage_event_best_effort(url: &str, event: &TelemetryUsageEvent) -> Result<(), ()> {
-    let client = reqwest::Client::builder()
-        .user_agent(format!("FMReduxLauncher/{APP_VERSION}"))
-        .timeout(Duration::from_secs(4))
-        .build()
-        .map_err(|_| ())?;
+    let client = crate::security::build_resilient_http_client(5, None, Some(6)).map_err(|_| ())?;
     let _ = client
         .post(url)
         .header("Content-Type", "application/json")

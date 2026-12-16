@@ -1450,11 +1450,7 @@ pub async fn fetch_news_cmd(ctx: State<'_, Mutex<AppContext>>) -> Result<serde_j
         guard.state.settings.api_base_url.clone()
     };
     if let Ok(safe_base) = validate_https_url(&api_base, true) {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("FMReduxLauncher/", env!("CARGO_PKG_VERSION")))
-            .timeout(std::time::Duration::from_secs(4))
-            .build()
-            .map_err(|e| e.to_string())?;
+        let client = crate::security::build_resilient_http_client(6, None, Some(8))?;
         let url = format!("{}/api/v1/news", safe_base.trim_end_matches('/'));
         if let Ok(resp) = client.get(&url).send().await {
             if resp.status().is_success() {

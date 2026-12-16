@@ -204,11 +204,7 @@ pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
 
     // 2. Query remote manifest API (4s timeout, offline-safe)
     if let Ok(safe_base) = validate_https_url(&state.settings.api_base_url, true) {
-        if let Ok(client) = reqwest::Client::builder()
-            .user_agent(concat!("FMReduxLauncher/", env!("CARGO_PKG_VERSION")))
-            .timeout(std::time::Duration::from_secs(4))
-            .build()
-        {
+        if let Ok(client) = crate::security::build_resilient_http_client(6, None, Some(8)) {
             let (cookie_opt, is_tester) = crate::auth::stored_session_cookie_and_tester();
             let want_beta = is_tester && state.settings.beta_channel_enabled;
             let url = if want_beta {
@@ -723,13 +719,7 @@ pub async fn download_and_launch_self_update(
     }
     let (safe_url, expected) = validate_self_update_params(url, expected_sha256)?;
 
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("FMReduxLauncher/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(std::time::Duration::from_secs(30))
-        .read_timeout(std::time::Duration::from_secs(45))
-        .tcp_keepalive(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = crate::security::build_resilient_http_client(25, Some(45), None)?;
 
     let resp = client
         .get(&safe_url)

@@ -412,6 +412,7 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
                 continue;
             };
             let game_dir = PathBuf::from(loc);
+            let epic_launch_id = format_epic_launch_id(&val);
             if game_dir.is_dir() {
                 push_unique(LaunchableFmGame {
                     id: id.into(),
@@ -420,7 +421,7 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
                     name: display.to_string(),
                     path: game_dir.to_string_lossy().to_string(),
                     source: "epic".into(),
-                    app_id: None,
+                    app_id: epic_launch_id,
                     has_fm_exe: game_dir.join("fm.exe").exists(),
                 });
             }
@@ -637,10 +638,7 @@ pub fn detect_games() -> Vec<DetectedGame> {
                                         build_hint: read_build_hint(&game_dir),
                                         path: loc.to_string(),
                                         source: "epic".into(),
-                                        app_id: val
-                                            .get("AppName")
-                                            .and_then(|v| v.as_str())
-                                            .map(|s| s.to_string()),
+                                        app_id: format_epic_launch_id(&val),
                                         has_fm_exe: game_dir.join("fm.exe").exists(),
                                     });
                                 }
@@ -763,6 +761,100 @@ pub fn find_fm_save_dir(fm_version: &str) -> Option<PathBuf> {
     find_fm_save_dirs(fm_version).into_iter().next()
 }
 
+fn is_safe_epic_token(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+}
+
+fn format_epic_launch_id(val: &serde_json::Value) -> Option<String> {
+    let app_name = val.get("AppName").and_then(|v| v.as_str())?.trim();
+    if !is_safe_epic_token(app_name) {
+        return None;
+    }
+    let ns = val
+        .get("CatalogNamespace")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| is_safe_epic_token(s));
+    let item = val
+        .get("CatalogItemId")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| is_safe_epic_token(s));
+    match (ns, item) {
+        (Some(n), Some(i)) => Some(format!("{n}:{i}:{app_name}")),
+        _ => Some(app_name.to_string()),
+    }
+}
+
+/// Resolves an official `com.epicgames.launcher://apps/...` URI for an Epic Games FM install
+/// so Epic Online Services (EOS) passes the `-AUTH_PASSWORD` exchange token cleanly.
+pub fn resolve_epic_launch_uri(game_dir: &Path, app_id_hint: Option<&str>) -> Option<String> {
+    // 1. Prefer `.egstore/*.mancpn` inside the game folder (works even for manually picked paths)
+    let egstore = game_dir.join(".egstore");
+    if let Ok(entries) = fs::read_dir(&egstore) {
+        for entry in entries.flatten() {
+            if entry.path().extension().and_then(|s| s.to_str()) == Some("mancpn") {
+                if let Ok(raw) = fs::read_to_string(entry.path()) {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                        if let Some(id) = format_epic_launch_id(&val) {
+                            let encoded = id.replace(':', "%3A");
+                            return Some(format!(
+                                "com.epicgames.launcher://apps/{encoded}?action=launch&silent=true"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Fallback to ProgramData Epic manifests matching `game_dir`
+    let target_norm = game_dir
+        .to_string_lossy()
+        .trim_end_matches(&['\\', '/'][..])
+        .to_ascii_lowercase();
+    let epic_dir = PathBuf::from("C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests");
+    if let Ok(entries) = fs::read_dir(epic_dir) {
+        for entry in entries.flatten() {
+            if entry.path().extension().and_then(|s| s.to_str()) != Some("item") {
+                continue;
+            }
+            if let Ok(raw) = fs::read_to_string(entry.path()) {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    let loc = val
+                        .get("InstallLocation")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim_end_matches(&['\\', '/'][..])
+                        .to_ascii_lowercase();
+                    if !loc.is_empty() && loc == target_norm {
+                        if let Some(id) = format_epic_launch_id(&val) {
+                            let encoded = id.replace(':', "%3A");
+                            return Some(format!(
+                                "com.epicgames.launcher://apps/{encoded}?action=launch&silent=true"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Fallback to hint collected during scan
+    if let Some(hint) = app_id_hint.map(str::trim).filter(|s| !s.is_empty()) {
+        if hint.split(':').all(is_safe_epic_token) {
+            let encoded = hint.replace(':', "%3A");
+            return Some(format!(
+                "com.epicgames.launcher://apps/{encoded}?action=launch&silent=true"
+            ));
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -872,5 +964,31 @@ mod tests {
         // Falls back to newest installed when FM27 is absent
         let fm24_only = vec![games[1].clone()];
         assert_eq!(resolve_launch_game(None, None, &fm24_only).unwrap().id, "fm24");
+    }
+
+    #[test]
+    fn resolves_epic_launch_uri_from_egstore_and_rejects_injection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("FM27Epic");
+        fs::create_dir_all(game.join(".egstore")).unwrap();
+        fs::write(
+            game.join(".egstore/item.mancpn"),
+            r#"{"CatalogNamespace":"abc123","CatalogItemId":"item456","AppName":"FM27App"}"#,
+        )
+        .unwrap();
+
+        let uri = resolve_epic_launch_uri(&game, None).unwrap();
+        assert_eq!(
+            uri,
+            "com.epicgames.launcher://apps/abc123%3Aitem456%3AFM27App?action=launch&silent=true"
+        );
+
+        let empty = tmp.path().join("EmptyDir");
+        fs::create_dir_all(&empty).unwrap();
+        assert!(resolve_epic_launch_uri(&empty, Some("bad&cmd=calc.exe")).is_none());
+        assert_eq!(
+            resolve_epic_launch_uri(&empty, Some("ns1:item1:App1")).unwrap(),
+            "com.epicgames.launcher://apps/ns1%3Aitem1%3AApp1?action=launch&silent=true"
+        );
     }
 }

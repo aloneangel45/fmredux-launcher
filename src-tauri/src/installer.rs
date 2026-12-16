@@ -132,7 +132,7 @@ pub fn builtin_catalog_items() -> Vec<CatalogItem> {
             id: "fmredux.turkce-spiker".into(),
             slug: "turkce-spiker".into(),
             name: "FM27 Türkçe Canlı Spiker (Yalçın Çetin + Nihat Kahveci)".into(),
-            summary: "4.559 şifreli ses klibi, 781 futbolcu ismi, oyun içi F9 ayar menüsü ve hazırlık/yeni transfer paketi.".into(),
+            summary: "4.559 şifreli ses klibi, 781 futbolcu ismi, oyun içi F9 ayar menüsü ve hazırlık/yeni transfer paketi. · İlk ses isimlendirme şeması credit: boka (newbieboka — sortitoutsi.net/content/78090)".into(),
             author: "FMRedux".into(),
             version: "5.5.0".into(),
             category: "plugin".into(),
@@ -597,11 +597,7 @@ pub async fn fetch_catalog(api_base: &str, beta_enabled: bool) -> Vec<CatalogIte
     let Ok(safe_base) = validate_https_url(api_base, true) else {
         return items;
     };
-    let client = match reqwest::Client::builder()
-        .user_agent(concat!("FMReduxLauncher/", env!("CARGO_PKG_VERSION")))
-        .timeout(std::time::Duration::from_secs(4))
-        .build()
-    {
+    let client = match crate::security::build_resilient_http_client(6, None, Some(8)) {
         Ok(c) => c,
         Err(_) => return items,
     };
@@ -2723,13 +2719,7 @@ pub async fn install_from_url(
     };
 
     // Use connect + read idle timeouts (NO total request timeout!) so 1.8 GB packs never abort at 10 min on slower connections.
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("FMReduxLauncher/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(std::time::Duration::from_secs(30))
-        .read_timeout(std::time::Duration::from_secs(45))
-        .tcp_keepalive(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = crate::security::build_resilient_http_client(25, Some(45), None)?;
 
     let tmp_dir = PathBuf::from(library_dir).join("tmp_downloads");
     fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
@@ -2784,7 +2774,7 @@ pub async fn install_from_url(
         let resp = match req.send().await {
             Ok(r) => r,
             Err(e) => {
-                last_err = format!("İndirme başlatılamadı: {e}");
+                last_err = crate::security::format_network_error("İndirme başlatılamadı", &e);
                 if attempt >= MAX_ATTEMPTS {
                     return Err(last_err);
                 }
@@ -3010,6 +3000,17 @@ pub fn launch_fm_game(
         }
     }
 
+    if game.source == "epic" || target_dir.join(".egstore").is_dir() {
+        if let Some(uri) =
+            crate::game_detect::resolve_epic_launch_uri(&target_dir, game.app_id.as_deref())
+        {
+            app.opener()
+                .open_url(&uri, None::<&str>)
+                .map_err(|e| format!("Epic Games başlatılamadı: {e}"))?;
+            return Ok(format!("{} Epic Games üzerinden başlatılıyor.", game.label));
+        }
+    }
+
     let fm_exe = target_dir.join("fm.exe");
     if !fm_exe.exists() {
         return Err(format!("{} için fm.exe bulunamadı.", game.label));
@@ -3140,6 +3141,62 @@ pub fn backup_fm_saves(library_dir: &str) -> Result<SaveBackupResult, String> {
         }
     }
     backup_fm_saves_from_dirs(&dirs, library_dir)
+}
+
+/// Steam-style clean uninstall: unmounts all FMRedux VFS links/junctions across FM27
+/// and secondary FM targets (restoring any backed-up stock files), then removes `library_dir`
+/// if and only if it is a verified FMRedux library folder (never a drive root or home folder).
+pub fn cleanup_all_for_uninstall(library_dir: &Path) -> Result<usize, String> {
+    let state_path = library_dir.join("state.json");
+    if !state_path.is_file() {
+        return Ok(0);
+    }
+    let raw = fs::read_to_string(&state_path)
+        .map_err(|e| format!("state.json okunamadı: {e}"))?;
+    let state: LauncherState =
+        serde_json::from_str(&raw).map_err(|e| format!("state.json çözümlenemedi: {e}"))?;
+
+    let mut removed = crate::vfs::unmount_all_deployed_links(&state);
+    for m in &state.installed_mods {
+        removed += unmount_secondary_fm_targets_for_mod(&state, &m.id);
+    }
+
+    // Safety guard: never remove a drive root or non-FMRedux directory.
+    let dir_name = library_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let looks_like_fmredux_lib = dir_name == "fmreduxlibrary"
+        || (state_path.is_file() && library_dir.join("packages").is_dir());
+    let has_parent = library_dir.parent().is_some();
+
+    if has_parent && looks_like_fmredux_lib {
+        let _ = fs::remove_dir_all(library_dir);
+    }
+
+    Ok(removed)
+}
+
+/// Headless CLI entry point invoked by the NSIS uninstaller hook (`--uninstall-cleanup`)
+/// strictly on real user uninstalls (never during in-place launcher updates).
+pub fn run_uninstall_cleanup_cli() {
+    let mut candidate_libs: Vec<PathBuf> = Vec::new();
+    if let Some(ptr) = crate::state::load_bootstrap() {
+        if !ptr.library_dir.trim().is_empty() {
+            candidate_libs.push(PathBuf::from(ptr.library_dir.trim()));
+        }
+    }
+    let def_lib = crate::game_detect::default_library_dir(None);
+    if !candidate_libs.iter().any(|p| p == &def_lib) {
+        candidate_libs.push(def_lib);
+    }
+
+    for lib in candidate_libs {
+        let _ = cleanup_all_for_uninstall(&lib);
+    }
+    crate::state::clear_bootstrap();
+    crate::auth::clear_stored_session();
 }
 
 #[cfg(test)]
@@ -3599,5 +3656,40 @@ mod tests {
         assert!(!game_dir
             .join("BepInEx/plugins/communityplugin")
             .exists());
+    }
+
+    #[test]
+    fn uninstall_cleanup_unmounts_vfs_links_and_removes_library_safely() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("FM27");
+        let lib_dir = tmp.path().join("FMReduxLibrary");
+        fs::create_dir_all(game_dir.join("BepInEx/plugins/TestMod")).unwrap();
+        fs::create_dir_all(game_dir.join("BepInEx/plugins/UserOtherMod")).unwrap();
+        fs::create_dir_all(lib_dir.join("packages/fmredux.test/1.0.0")).unwrap();
+
+        let deployed_file = game_dir.join("BepInEx/plugins/TestMod/mod.dll");
+        let user_other_file = game_dir.join("BepInEx/plugins/UserOtherMod/keep.dll");
+        fs::write(&deployed_file, b"fmredux_mod").unwrap();
+        fs::write(&user_other_file, b"user_keep").unwrap();
+
+        let mut st = LauncherState::load_or_create(&game_dir, &lib_dir).unwrap();
+        st.active_links.push(crate::state::DeployedLink {
+            mod_id: "fmredux.test".into(),
+            version: "1.0.0".into(),
+            source_abs: lib_dir
+                .join("packages/fmredux.test/1.0.0/mod.dll")
+                .to_string_lossy()
+                .to_string(),
+            target_rel: "BepInEx/plugins/TestMod/mod.dll".into(),
+            method: crate::state::LinkMethod::CopyFallback,
+            backed_up_original: false,
+        });
+        st.save().unwrap();
+
+        let removed = cleanup_all_for_uninstall(&lib_dir).unwrap();
+        assert_eq!(removed, 1);
+        assert!(!deployed_file.exists(), "FMRedux mod file must be unmounted");
+        assert!(user_other_file.is_file(), "User's own non-FMRedux mod must stay untouched");
+        assert!(!lib_dir.exists(), "FMReduxLibrary must be removed cleanly");
     }
 }
