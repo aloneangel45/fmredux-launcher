@@ -60,19 +60,29 @@ pub fn run_health_diagnostics_with_fm(state: &LauncherState, fm_running: bool) -
     let mut recent_errors = Vec::new();
 
     // 1. FM executable
-    let fm_exe = game_dir.join("fm.exe");
-    checks.push(if fm_exe.exists() {
+    #[cfg(windows)]
+    let (fm_exec_title, fm_exec_path) = (
+        "Football Manager Yürütücüsü (fm.exe)",
+        game_dir.join("fm.exe"),
+    );
+    #[cfg(not(windows))]
+    let (fm_exec_title, fm_exec_path) = (
+        "Football Manager Uygulaması (fm.app)",
+        crate::game_detect::find_macos_fm_app(&game_dir)
+            .unwrap_or_else(|| game_dir.join("fm.exe")),
+    );
+    checks.push(if crate::game_detect::has_fm_executable(&game_dir) {
         DiagnosticCheck {
             id: "fm_exe".into(),
-            title: "Football Manager Yürütücüsü (fm.exe)".into(),
+            title: fm_exec_title.into(),
             status: "ok".into(),
-            detail: format!("Doğrulandı: {}", fm_exe.display()),
+            detail: format!("Doğrulandı: {}", fm_exec_path.display()),
             fix_action: None,
         }
     } else {
         DiagnosticCheck {
             id: "fm_exe".into(),
-            title: "Football Manager Yürütücüsü (fm.exe)".into(),
+            title: fm_exec_title.into(),
             status: "error".into(),
             detail: format!("Bulunamadı: {}", game_dir.display()),
             fix_action: None,
@@ -377,29 +387,63 @@ pub fn repair_vfs_links(state: &mut LauncherState) -> Result<SyncResult, String>
 }
 
 pub fn resolve_fm27_cache_dir() -> Option<PathBuf> {
-    let local_app = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
-    let p = local_app
-        .join("Sports Interactive")
-        .join("Football Manager 27")
-        .join("Caches");
-    if p.is_dir() {
-        Some(p)
-    } else {
+    #[cfg(windows)]
+    {
+        let local_app = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+        let p = local_app
+            .join("Sports Interactive")
+            .join("Football Manager 27")
+            .join("Caches");
+        if p.is_dir() {
+            return Some(p);
+        }
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        for cand in [
+            home.join("Library/Caches/Sports Interactive/Football Manager 27"),
+            home.join("Library/Application Support/Sports Interactive/Football Manager 27/Caches"),
+        ] {
+            if cand.is_dir() {
+                return Some(cand);
+            }
+        }
+        return None;
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
         None
     }
 }
 
 fn resolve_unity_player_log() -> Option<PathBuf> {
-    let profile = std::env::var_os("USERPROFILE").map(PathBuf::from)?;
-    let p = profile
-        .join("AppData")
-        .join("LocalLow")
-        .join("Sports Interactive")
-        .join("Football Manager 27")
-        .join("Player.log");
-    if p.is_file() {
-        Some(p)
-    } else {
+    #[cfg(windows)]
+    {
+        let profile = std::env::var_os("USERPROFILE").map(PathBuf::from)?;
+        let p = profile
+            .join("AppData")
+            .join("LocalLow")
+            .join("Sports Interactive")
+            .join("Football Manager 27")
+            .join("Player.log");
+        if p.is_file() {
+            return Some(p);
+        }
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        let p = home.join("Library/Logs/Sports Interactive/Football Manager 27/Player.log");
+        if p.is_file() {
+            return Some(p);
+        }
+        return None;
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
         None
     }
 }
@@ -591,6 +635,7 @@ pub fn export_support_log_bundle_to_dir(
 
 pub fn export_support_log_bundle(state: &LauncherState) -> Result<SupportBundleResult, String> {
     let desktop = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
         .map(|p| p.join("Desktop"))
         .filter(|p| p.is_dir());

@@ -75,6 +75,99 @@ fn parse_doorstop_ini(game_dir: &Path) -> (bool, bool, bool) {
     (true, enabled, il2cpp_target)
 }
 
+fn parse_run_bepinex_sh(game_dir: &Path) -> (bool, bool, bool) {
+    let sh_path = game_dir.join("run_bepinex.sh");
+    if !sh_path.exists() {
+        return (false, false, false);
+    }
+    let content = fs::read_to_string(&sh_path).unwrap_or_default();
+    let mut enabled = true;
+    let mut il2cpp_target = false;
+    for raw in content.lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if let Some((k, v)) = lower.split_once('=') {
+            let key = k.trim().trim_start_matches("export").trim();
+            let val = v.trim().trim_matches(|c| c == '"' || c == '\'');
+            if key == "doorstop_enable" && (val == "false" || val == "0") {
+                enabled = false;
+            }
+            if (key == "doorstop_target_assembly" || key == "target_assembly")
+                && val.contains("bepinex.unity.il2cpp.dll")
+            {
+                il2cpp_target = true;
+            }
+        }
+        if lower.contains("bepinex.unity.il2cpp.dll") {
+            il2cpp_target = true;
+        }
+    }
+    (true, enabled, il2cpp_target)
+}
+
+pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
+    let sh_path = game_dir.join("run_bepinex.sh");
+    if !sh_path.exists() {
+        return Err("run_bepinex.sh bulunamadı.".into());
+    }
+    let app_name = crate::game_detect::find_macos_fm_app(game_dir)
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_else(|| "fm.app".to_string());
+    let raw = fs::read_to_string(&sh_path).map_err(|e| format!("run_bepinex.sh okunamadı: {e}"))?;
+    let normalized = raw.replace("\r\n", "\n");
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut set_exec = false;
+    for line in normalized.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with('#') {
+            if let Some((k, _)) = trimmed.split_once('=') {
+                let key = k.trim();
+                if key.eq_ignore_ascii_case("executable_name") {
+                    out_lines.push(format!("executable_name=\"{app_name}\""));
+                    set_exec = true;
+                    continue;
+                }
+                if key.eq_ignore_ascii_case("doorstop_enable") {
+                    out_lines.push("doorstop_enable=\"TRUE\"".to_string());
+                    continue;
+                }
+            }
+        }
+        out_lines.push(line.to_string());
+    }
+    if !set_exec {
+        out_lines.push(format!("executable_name=\"{app_name}\""));
+    }
+    let mut content = out_lines.join("\n");
+    content.push('\n');
+    atomic_write_bytes(&sh_path, content.as_bytes())?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&sh_path)
+            .map_err(|e| format!("run_bepinex.sh izinleri okunamadı: {e}"))?
+            .permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&sh_path, perms)
+            .map_err(|e| format!("run_bepinex.sh çalıştırma izni (chmod +x) verilemedi: {e}"))?;
+
+        let dotnet_bin = game_dir.join("dotnet").join("dotnet");
+        if dotnet_bin.is_file() {
+            if let Ok(meta) = fs::metadata(&dotnet_bin) {
+                let mut dp = meta.permissions();
+                dp.set_mode(0o755);
+                let _ = fs::set_permissions(&dotnet_bin, dp);
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn detect_bepinex_version_hint(game_dir: &Path) -> Option<String> {
     let log_path = game_dir.join("BepInEx").join("LogOutput.log");
     if let Ok(content) = fs::read_to_string(log_path) {
@@ -106,17 +199,41 @@ pub fn inspect_bepinex(game_dir: &Path) -> BepInExStatus {
     let core_ok = core_dir.join("BepInEx.Core.dll").exists()
         || core_dir.join("BepInEx.Unity.IL2CPP.dll").exists();
     let dotnet_ok = game_dir.join("dotnet").is_dir();
-    let (doorstop_ok, doorstop_enabled, il2cpp_target_ok) = parse_doorstop_ini(game_dir);
-
     let has_winhttp = game_dir.join("winhttp.dll").exists();
     let has_version = game_dir.join("version.dll").exists();
-    let proxy_conflict = has_winhttp && has_version;
-    let proxy_type = match (has_winhttp, has_version) {
-        (true, true) => Some("winhttp.dll + version.dll (ÇAKIŞMA!)".into()),
-        (true, false) => Some("winhttp.dll".into()),
-        (false, true) => Some("version.dll".into()),
-        (false, false) => None,
-    };
+    let has_dylib = game_dir.join("libdoorstop.dylib").exists()
+        || game_dir.join("doorstop_libs").join("libdoorstop.dylib").exists();
+    let (has_run_sh, sh_enabled, sh_il2cpp) = parse_run_bepinex_sh(game_dir);
+
+    let (doorstop_ok, doorstop_enabled, il2cpp_target_ok, proxy_conflict, proxy_type, installed) =
+        if !has_winhttp && !has_version && (has_dylib || has_run_sh) {
+            let p_type = match (has_dylib, has_run_sh) {
+                (true, true) => Some("libdoorstop.dylib + run_bepinex.sh".into()),
+                (true, false) => Some("libdoorstop.dylib".into()),
+                (false, true) => Some("run_bepinex.sh".into()),
+                (false, false) => None,
+            };
+            let d_ok = has_dylib && has_run_sh;
+            let il2cpp_ok = sh_il2cpp || core_dir.join("BepInEx.Unity.IL2CPP.dll").exists();
+            let inst = core_ok && dotnet_ok && d_ok && sh_enabled;
+            (d_ok, sh_enabled, il2cpp_ok, false, p_type, inst)
+        } else {
+            let (d_ok, d_enabled, il2cpp_ok) = parse_doorstop_ini(game_dir);
+            let p_conflict = has_winhttp && has_version;
+            let p_type = match (has_winhttp, has_version) {
+                (true, true) => Some("winhttp.dll + version.dll (ÇAKIŞMA!)".into()),
+                (true, false) => Some("winhttp.dll".into()),
+                (false, true) => Some("version.dll".into()),
+                (false, false) => None,
+            };
+            let inst = core_ok
+                && dotnet_ok
+                && d_ok
+                && d_enabled
+                && (has_winhttp || has_version)
+                && !p_conflict;
+            (d_ok, d_enabled, il2cpp_ok, p_conflict, p_type, inst)
+        };
 
     let mut existing_plugins = Vec::new();
     let plugins_dir = bep_dir.join("plugins");
@@ -147,13 +264,6 @@ pub fn inspect_bepinex(game_dir: &Path) -> BepInExStatus {
         None
     };
 
-    let installed = core_ok
-        && dotnet_ok
-        && doorstop_ok
-        && doorstop_enabled
-        && (has_winhttp || has_version)
-        && !proxy_conflict;
-
     BepInExStatus {
         installed,
         core_ok,
@@ -174,9 +284,12 @@ fn validate_bepinex_entry(rel_str: &str) -> Result<(), String> {
     let lower = rel_str.to_ascii_lowercase();
     let allowed = lower.starts_with("bepinex/")
         || lower.starts_with("dotnet/")
+        || lower.starts_with("doorstop_libs/")
         || lower == "doorstop_config.ini"
         || lower == "winhttp.dll"
         || lower == "version.dll"
+        || lower == "libdoorstop.dylib"
+        || lower == "run_bepinex.sh"
         || lower == ".doorstop_version"
         || lower == "changelog.txt"
         || lower == "readme.md";
@@ -229,7 +342,13 @@ pub fn ensure_doorstop_enabled(game_dir: &Path, fm_running: bool) -> Result<BepI
                 .into(),
         );
     }
-    enable_doorstop_ini_inner(game_dir)?;
+    if game_dir.join("doorstop_config.ini").exists() {
+        enable_doorstop_ini_inner(game_dir)?;
+    } else if game_dir.join("run_bepinex.sh").exists() {
+        configure_macos_run_bepinex_sh(game_dir)?;
+    } else {
+        return Err("doorstop_config.ini veya run_bepinex.sh bulunamadı.".into());
+    }
     Ok(inspect_bepinex(game_dir))
 }
 
@@ -302,7 +421,12 @@ pub fn extract_bepinex_archive_with_fm_check<R: Read + Seek>(
     extract_zip_safely(reader, &tmp_stage, limits, None)?;
 
     // Determine effective root (direct or single wrapper folder like BepInEx-Unity.IL2CPP-win-x64/)
-    let source_root = if tmp_stage.join("BepInEx").is_dir() || tmp_stage.join("doorstop_config.ini").exists() {
+    let has_bep_markers = |p: &Path| {
+        p.join("BepInEx").is_dir()
+            || p.join("doorstop_config.ini").exists()
+            || p.join("run_bepinex.sh").exists()
+    };
+    let source_root = if has_bep_markers(&tmp_stage) {
         tmp_stage.clone()
     } else {
         let dirs: Vec<PathBuf> = fs::read_dir(&tmp_stage)
@@ -312,9 +436,7 @@ pub fn extract_bepinex_archive_with_fm_check<R: Read + Seek>(
             .map(|e| e.path())
             .filter(|p| p.is_dir())
             .collect();
-        if dirs.len() == 1
-            && (dirs[0].join("BepInEx").is_dir() || dirs[0].join("doorstop_config.ini").exists())
-        {
+        if dirs.len() == 1 && has_bep_markers(&dirs[0]) {
             dirs[0].clone()
         } else {
             tmp_stage.clone()
@@ -353,6 +475,9 @@ pub fn extract_bepinex_archive_with_fm_check<R: Read + Seek>(
     if game_dir.join("doorstop_config.ini").exists() {
         let _ = enable_doorstop_ini_inner(game_dir);
     }
+    if game_dir.join("run_bepinex.sh").exists() {
+        configure_macos_run_bepinex_sh(game_dir)?;
+    }
     let _ = set_bepinex_console_visibility(game_dir, true);
 
     Ok(inspect_bepinex(game_dir))
@@ -361,6 +486,35 @@ pub fn extract_bepinex_archive_with_fm_check<R: Read + Seek>(
 pub fn install_bepinex_from_zip(game_dir: &Path, zip_path: &Path) -> Result<BepInExStatus, String> {
     let file = File::open(zip_path).map_err(|e| format!("BepInEx zip açılamadı: {e}"))?;
     extract_bepinex_archive(game_dir, file)
+}
+
+pub fn pick_bepinex_download_url(page_html: &str, target_os: &str) -> Option<String> {
+    let patterns: &[&str] = if target_os.eq_ignore_ascii_case("macos") {
+        &[
+            "BepInEx-Unity.IL2CPP-macos-universal",
+            "BepInEx-Unity.IL2CPP-macos-x64",
+        ]
+    } else {
+        &["BepInEx-Unity.IL2CPP-win-x64"]
+    };
+
+    for pat in patterns {
+        for token in page_html.split('"') {
+            if token.contains(pat) && token.ends_with(".zip") {
+                let candidate = if token.starts_with("https://") {
+                    token.to_string()
+                } else if token.starts_with('/') {
+                    format!("https://builds.bepinex.dev{token}")
+                } else {
+                    continue;
+                };
+                if candidate.starts_with("https://builds.bepinex.dev/") {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
 }
 
 pub async fn resolve_latest_bepinex_be_url(client: &reqwest::Client) -> Result<String, String> {
@@ -373,19 +527,8 @@ pub async fn resolve_latest_bepinex_be_url(client: &reqwest::Client) -> Result<S
         .await
         .map_err(|e| format!("BepInEx yanıtı okunamadı: {e}"))?;
 
-    for token in page.split('"') {
-        if token.contains("BepInEx-Unity.IL2CPP-win-x64") && token.ends_with(".zip") {
-            let candidate = if token.starts_with("https://") {
-                token.to_string()
-            } else if token.starts_with('/') {
-                format!("https://builds.bepinex.dev{token}")
-            } else {
-                continue;
-            };
-            if candidate.starts_with("https://builds.bepinex.dev/") {
-                return Ok(candidate);
-            }
-        }
+    if let Some(url) = pick_bepinex_download_url(&page, std::env::consts::OS) {
+        return Ok(url);
     }
 
     Err(
@@ -412,6 +555,9 @@ pub async fn install_bepinex_online(
     let client = crate::security::build_resilient_http_client(25, Some(45), None)?;
 
     // Prefer our Cloudflare R2 edge mirror if available, seamlessly falling back to builds.bepinex.dev
+    #[cfg(target_os = "macos")]
+    let cdn_mirror = "https://cdn.fmredux.com/runtime/BepInEx-Unity.IL2CPP-macos-x64.zip";
+    #[cfg(not(target_os = "macos"))]
     let cdn_mirror = "https://cdn.fmredux.com/runtime/BepInEx-Unity.IL2CPP-win-x64.zip";
     let url = match client.head(cdn_mirror).send().await {
         Ok(r) if r.status().is_success() => cdn_mirror.to_string(),
@@ -857,5 +1003,67 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().starts_with(".fmredux_bep_stage_"))
             .collect();
         assert!(leftovers.is_empty(), "leftover stage dirs: {leftovers:?}");
+    }
+
+    #[test]
+    fn extracts_macos_bepinex_configures_run_script_and_picks_urls() {
+        let tmp = tempdir().unwrap();
+        let game = tmp.path().join("Football Manager 27");
+        fs::create_dir_all(game.join("fm.app/Contents")).unwrap();
+
+        let mut mac_buf = Vec::new();
+        {
+            let mut zw = zip::ZipWriter::new(Cursor::new(&mut mac_buf));
+            let opts = SimpleFileOptions::default();
+            zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/BepInEx/core/BepInEx.Unity.IL2CPP.dll", opts)
+                .unwrap();
+            zw.write_all(b"IL2CPP").unwrap();
+            zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/dotnet/System.Runtime.dll", opts)
+                .unwrap();
+            zw.write_all(b"NET").unwrap();
+            zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/libdoorstop.dylib", opts)
+                .unwrap();
+            zw.write_all(b"DYLIB").unwrap();
+            zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/run_bepinex.sh", opts)
+                .unwrap();
+            zw.write_all(b"#!/bin/sh\r\nexecutable_name=\"\"\r\ndoorstop_enable=\"FALSE\"\r\n")
+                .unwrap();
+            zw.finish().unwrap();
+        }
+
+        let st = extract_bepinex_archive_with_fm_check(&game, Cursor::new(&mac_buf), false).unwrap();
+        assert!(st.installed);
+        assert!(st.core_ok);
+        assert!(st.dotnet_ok);
+        assert!(st.doorstop_ok);
+        assert!(st.doorstop_enabled);
+        assert!(st.il2cpp_target_ok);
+        assert_eq!(st.proxy_type.as_deref(), Some("libdoorstop.dylib + run_bepinex.sh"));
+
+        let sh = fs::read_to_string(game.join("run_bepinex.sh")).unwrap();
+        assert!(sh.contains("executable_name=\"fm.app\""));
+        assert!(sh.contains("doorstop_enable=\"TRUE\""));
+        assert!(!sh.contains('\r'));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(game.join("run_bepinex.sh")).unwrap().permissions().mode();
+            assert_eq!(mode & 0o111, 0o111);
+        }
+
+        let html = r#"
+            <a href="/artifacts/738/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.738.zip">win</a>
+            <a href="/artifacts/738/BepInEx-Unity.IL2CPP-macos-x64-6.0.0-be.738.zip">mac</a>
+            <a href="/artifacts/738/BepInEx-Unity.IL2CPP-macos-universal-6.0.0-be.738.zip">mac-uni</a>
+        "#;
+        assert_eq!(
+            pick_bepinex_download_url(html, "windows").as_deref(),
+            Some("https://builds.bepinex.dev/artifacts/738/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.738.zip")
+        );
+        assert_eq!(
+            pick_bepinex_download_url(html, "macos").as_deref(),
+            Some("https://builds.bepinex.dev/artifacts/738/BepInEx-Unity.IL2CPP-macos-universal-6.0.0-be.738.zip")
+        );
     }
 }

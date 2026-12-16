@@ -48,12 +48,25 @@ pub fn session_file_path() -> PathBuf {
             return PathBuf::from(trimmed).join("session.json");
         }
     }
+    #[cfg(windows)]
     if let Ok(appdata) = std::env::var("APPDATA") {
         if !appdata.trim().is_empty() {
             return PathBuf::from(appdata)
                 .join("FMReduxLauncher")
                 .join("session.json");
         }
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        return home
+            .join("Library/Application Support/FMReduxLauncher")
+            .join("session.json");
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        return home
+            .join(".local/share/FMReduxLauncher")
+            .join("session.json");
     }
     PathBuf::from("session.json")
 }

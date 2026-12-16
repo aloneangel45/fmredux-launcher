@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 #[cfg(not(test))]
 use std::fs;
@@ -373,6 +374,95 @@ impl DiscordIpcClient {
     }
 }
 
+pub fn collect_unix_discord_ipc_paths(env_dirs: &[Option<String>]) -> Vec<PathBuf> {
+    let mut dirs: Vec<String> = Vec::new();
+    for dir_opt in env_dirs {
+        if let Some(raw) = dir_opt {
+            let trimmed = raw.trim().trim_end_matches('/');
+            if !trimmed.is_empty() && !dirs.iter().any(|d| d == trimmed) {
+                dirs.push(trimmed.to_string());
+            }
+        }
+    }
+    if !dirs.iter().any(|d| d == "/tmp") {
+        dirs.push("/tmp".to_string());
+    }
+    let mut out = Vec::with_capacity(dirs.len() * 10);
+    for dir in dirs {
+        for idx in 0..10 {
+            out.push(PathBuf::from(format!("{dir}/discord-ipc-{idx}")));
+        }
+    }
+    out
+}
+
+#[cfg(all(unix, not(test)))]
+struct DiscordIpcClient {
+    stream: std::os::unix::net::UnixStream,
+}
+
+#[cfg(all(unix, not(test)))]
+impl DiscordIpcClient {
+    fn connect() -> Option<Self> {
+        use std::io::{Read, Write};
+        use std::os::unix::net::UnixStream;
+
+        let env_dirs = [
+            std::env::var("TMPDIR").ok(),
+            std::env::var("XDG_RUNTIME_DIR").ok(),
+            std::env::var("TMP").ok(),
+            std::env::var("TEMP").ok(),
+        ];
+        for sock_path in collect_unix_discord_ipc_paths(&env_dirs) {
+            let Ok(mut stream) = UnixStream::connect(&sock_path) else {
+                continue;
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+            let handshake = serde_json::json!({
+                "v": 1,
+                "client_id": DISCORD_APP_ID
+            })
+            .to_string();
+            if stream.write_all(&encode_ipc_frame(0, &handshake)).is_err() {
+                continue;
+            }
+            let _ = stream.flush();
+            let mut hdr = [0u8; 8];
+            if stream.read_exact(&mut hdr).is_err() {
+                continue;
+            }
+            let len = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
+            if len > 0 && len <= 65536 {
+                let mut resp = vec![0u8; len];
+                let _ = stream.read_exact(&mut resp);
+            }
+            return Some(Self { stream });
+        }
+        None
+    }
+
+    fn send_json(&mut self, payload: &serde_json::Value) -> bool {
+        use std::io::{Read, Write};
+
+        let raw = payload.to_string();
+        if self.stream.write_all(&encode_ipc_frame(1, &raw)).is_err() {
+            return false;
+        }
+        let _ = self.stream.flush();
+        let mut hdr = [0u8; 8];
+        if self.stream.read_exact(&mut hdr).is_err() {
+            return false;
+        }
+        let len = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
+        if len > 0 && len <= 65536 {
+            let mut resp = vec![0u8; len];
+            let _ = self.stream.read_exact(&mut resp);
+        }
+        true
+    }
+}
+
 #[cfg(not(test))]
 static RPC_STARTED: OnceLock<()> = OnceLock::new();
 
@@ -392,7 +482,7 @@ pub fn start_discord_rpc_loop(state: &LauncherState) {
         return;
     }
 
-    #[cfg(all(windows, not(test)))]
+    #[cfg(all(any(windows, unix), not(test)))]
     {
         if RPC_STARTED.set(()).is_err() {
             return;
@@ -535,5 +625,25 @@ mod tests {
             idle_en["args"]["activity"]["buttons"][0]["label"],
             "Download FMRedux"
         );
+    }
+
+    #[test]
+    fn collects_unix_discord_ipc_paths_deduped() {
+        let paths = collect_unix_discord_ipc_paths(&[
+            Some("/var/folders/xx/T/".into()),
+            None,
+            Some("/tmp/".into()),
+        ]);
+        assert_eq!(paths.len(), 20);
+        assert_eq!(
+            paths[0],
+            PathBuf::from("/var/folders/xx/T/discord-ipc-0")
+        );
+        assert_eq!(
+            paths[9],
+            PathBuf::from("/var/folders/xx/T/discord-ipc-9")
+        );
+        assert_eq!(paths[10], PathBuf::from("/tmp/discord-ipc-0"));
+        assert_eq!(paths[19], PathBuf::from("/tmp/discord-ipc-9"));
     }
 }

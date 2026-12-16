@@ -228,11 +228,11 @@ pub fn set_game_dir(
     let mut p = PathBuf::from(path.trim());
     if p.file_name()
         .and_then(|n| n.to_str())
-        .map(|n| n.eq_ignore_ascii_case("fm_Data"))
+        .map(|n| n.eq_ignore_ascii_case("fm_Data") || n.to_ascii_lowercase().ends_with(".app"))
         .unwrap_or(false)
     {
         if let Some(parent) = p.parent() {
-            if parent.join("fm.exe").exists() {
+            if crate::game_detect::has_fm_executable(parent) {
                 p = parent.to_path_buf();
             }
         }
@@ -243,7 +243,7 @@ pub fn set_game_dir(
     let clean_path = p.to_string_lossy().to_string();
     let inferred_ver = infer_fm_version(&clean_path);
     if matches!(inferred_ver.as_str(), "24" | "23" | "22" | "21" | "20")
-        || (p.join("fm.exe").exists() && !is_unity_fm_dir(&p))
+        || (crate::game_detect::has_fm_executable(&p) && !is_unity_fm_dir(&p))
     {
         return Err(
             "Seçilen klasör eski bir Football Manager sürümü (FM24 veya öncesi) — Unity fm_Data klasörü bulunamadı. Lütfen Football Manager 27 klasörünü seçin."

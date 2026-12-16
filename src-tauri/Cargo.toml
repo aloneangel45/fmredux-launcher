@@ -40,13 +40,15 @@ rayon = "1.10"
 image = { version = "0.25", default-features = false, features = ["webp", "png", "jpeg"] }
 color_quant = "1.1"
 png = "0.17"
-junction = "1.2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots", "json", "stream"] }
 tokio = { version = "1", features = ["full"] }
 futures-util = "0.3"
 sysinfo = "0.33"
-winreg = "0.55"
 chrono = { version = "0.4", features = ["serde"] }
+
+[target.'cfg(windows)'.dependencies]
+junction = "1.2"
+winreg = "0.55"
 
 [dev-dependencies]
 tempfile = "3"

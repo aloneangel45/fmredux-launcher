@@ -3,7 +3,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_opener::OpenerExt;
@@ -93,6 +93,98 @@ fn parse_semver_parts(raw: &str) -> ((u64, u64, u64), bool, String, u64) {
         (pre, 0)
     };
     ((major, minor, patch), is_stable, pre_tag, pre_num)
+}
+
+pub fn cdn_latest_manifest_url() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "https://cdn.fmredux.com/launcher/latest-macos.json"
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "https://cdn.fmredux.com/launcher/latest.json"
+    }
+}
+
+pub fn select_launcher_update_for_os<'a>(
+    l: &'a serde_json::Value,
+    is_macos: bool,
+) -> Option<&'a serde_json::Value> {
+    if !is_macos {
+        return Some(l);
+    }
+    if let Some(mac) = l.get("macos").filter(|v| v.is_object()) {
+        return Some(mac);
+    }
+    if let Some(mac) = l
+        .get("platforms")
+        .and_then(|p| p.get("macos").or_else(|| p.get("darwin")))
+        .filter(|v| v.is_object())
+    {
+        return Some(mac);
+    }
+    let url = l
+        .get("downloadUrl")
+        .or_else(|| l.get("manifestUrl"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if url.ends_with(".dmg") || url.ends_with("latest-macos.json") {
+        Some(l)
+    } else {
+        None
+    }
+}
+
+pub fn validate_installer_magic(path: &Path, is_macos: bool) -> Result<(), String> {
+    if !is_macos {
+        let mut magic = [0u8; 2];
+        let is_mz = File::open(path)
+            .and_then(|mut f| f.read_exact(&mut magic))
+            .map(|()| &magic == b"MZ")
+            .unwrap_or(false);
+        if !is_mz {
+            return Err(
+                "İndirilen güncelleme dosyası geçerli bir Windows kurulumu (PE/MZ) değil.".into(),
+            );
+        }
+        return Ok(());
+    }
+
+    let mut f = File::open(path).map_err(|e| format!("DMG dosyası açılamadı: {e}"))?;
+    let len = f
+        .metadata()
+        .map_err(|e| format!("DMG boyutu okunamadı: {e}"))?
+        .len();
+    if len < 512 {
+        return Err("İndirilen güncelleme dosyası geçerli bir macOS .dmg paketi değil.".into());
+    }
+    let mut head = [0u8; 16];
+    let n = f.read(&mut head).unwrap_or(0);
+    let prefix = &head[..n];
+    let lower_head = String::from_utf8_lossy(prefix).to_ascii_lowercase();
+    if prefix.starts_with(b"MZ")
+        || lower_head.starts_with("<html")
+        || lower_head.starts_with("<!doc")
+        || lower_head.starts_with("{")
+    {
+        return Err("İndirilen güncelleme dosyası geçerli bir macOS .dmg paketi değil.".into());
+    }
+
+    f.seek(SeekFrom::End(-512))
+        .map_err(|e| format!("DMG son bloğu okunamadı: {e}"))?;
+    let mut trailer = [0u8; 4];
+    f.read_exact(&mut trailer)
+        .map_err(|e| format!("DMG imzası okunamadı: {e}"))?;
+    if &trailer == b"koly"
+        || prefix.starts_with(b"xar!")
+        || prefix.starts_with(b"bvx2")
+        || prefix.starts_with(b"BZh")
+    {
+        return Ok(());
+    }
+    Err("İndirilen güncelleme dosyası geçerli bir macOS UDIF .dmg görüntüsü değil.".into())
 }
 
 pub fn compare_semver(a: &str, b: &str) -> Ordering {
@@ -223,7 +315,11 @@ pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
                 if resp.status().is_success() {
                     if let Ok(json) = resp.json::<serde_json::Value>().await {
                         online = true;
-                        if let Some(l) = json.get("launcher").filter(|v| !v.is_null()) {
+                        if let Some(l) = json
+                            .get("launcher")
+                            .filter(|v| !v.is_null())
+                            .and_then(|v| select_launcher_update_for_os(v, cfg!(target_os = "macos")))
+                        {
                             if let Some((latest, mut dl_url, mut sha_valid, mut notes, released_at)) =
                                 parse_launcher_update_json(l, &current, lang)
                             {
@@ -348,10 +444,55 @@ pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
                     }
                 }
             }
-            if launcher.has_update {
-                // Also read optional mandatory / minVersion flags from CDN latest.json
+            #[cfg(target_os = "macos")]
+            if !launcher.has_update {
                 if let Ok(lat_resp) = client
-                    .get("https://cdn.fmredux.com/launcher/latest.json")
+                    .get("https://cdn.fmredux.com/launcher/latest-macos.json")
+                    .send()
+                    .await
+                {
+                    if lat_resp.status().is_success() {
+                        if let Ok(lat_json) = lat_resp.json::<serde_json::Value>().await {
+                            online = true;
+                            if let Some((latest, dl_url, sha_valid, notes, released_at)) =
+                                parse_launcher_update_json(&lat_json, &current, lang)
+                            {
+                                if !dl_url.to_ascii_lowercase().ends_with(".json")
+                                    && sha_valid.is_some()
+                                {
+                                    let min_ver = lat_json
+                                        .get("minVersion")
+                                        .or_else(|| lat_json.get("minRequiredVersion"))
+                                        .and_then(|v| v.as_str())
+                                        .map(|s| s.trim().to_string())
+                                        .filter(|s| !s.is_empty());
+                                    let mut is_mandatory = lat_json
+                                        .get("mandatory")
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(true);
+                                    if let Some(ref mv) = min_ver {
+                                        if compare_semver(&current, mv) == Ordering::Less {
+                                            is_mandatory = true;
+                                        }
+                                    }
+                                    launcher.latest_version = latest;
+                                    launcher.has_update = true;
+                                    launcher.download_url = Some(dl_url);
+                                    launcher.sha256 = sha_valid;
+                                    launcher.notes = notes;
+                                    launcher.release_date = released_at;
+                                    launcher.mandatory = is_mandatory;
+                                    launcher.min_version = min_ver;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if launcher.has_update {
+                // Also read optional mandatory / minVersion flags from CDN latest manifest
+                if let Ok(lat_resp) = client
+                    .get(cdn_latest_manifest_url())
                     .send()
                     .await
                 {
@@ -739,16 +880,21 @@ pub async fn download_and_launch_self_update(
         fs::create_dir_all(&upd_dir).map_err(|e| e.to_string())?;
     }
     let stamp = Utc::now().timestamp_millis();
-    let mut part_path = upd_dir.join(format!("FMRedux_Launcher_Update_{stamp}.exe.part"));
-    let mut installer_path = upd_dir.join(format!("FMRedux_Launcher_Update_{stamp}.exe"));
+    #[cfg(target_os = "macos")]
+    let (ext, is_macos) = ("dmg", true);
+    #[cfg(not(target_os = "macos"))]
+    let (ext, is_macos) = ("exe", false);
+
+    let mut part_path = upd_dir.join(format!("FMRedux_Launcher_Update_{stamp}.{ext}.part"));
+    let mut installer_path = upd_dir.join(format!("FMRedux_Launcher_Update_{stamp}.{ext}"));
 
     let mut file = match File::create(&part_path) {
         Ok(f) => f,
         Err(_) => {
             upd_dir = std::env::temp_dir().join("FMReduxUpdater");
             fs::create_dir_all(&upd_dir).map_err(|e| e.to_string())?;
-            part_path = upd_dir.join(format!("FMRedux_Launcher_Update_{stamp}.exe.part"));
-            installer_path = upd_dir.join(format!("FMRedux_Launcher_Update_{stamp}.exe"));
+            part_path = upd_dir.join(format!("FMRedux_Launcher_Update_{stamp}.{ext}.part"));
+            installer_path = upd_dir.join(format!("FMRedux_Launcher_Update_{stamp}.{ext}"));
             File::create(&part_path).map_err(|e| e.to_string())?
         }
     };
@@ -807,14 +953,9 @@ pub async fn download_and_launch_self_update(
         return Err("Güncelleme dosyası SHA-256 doğrulamasından geçemedi!".into());
     }
 
-    let mut magic = [0u8; 2];
-    let is_mz = File::open(&part_path)
-        .and_then(|mut f| f.read_exact(&mut magic))
-        .map(|()| &magic == b"MZ")
-        .unwrap_or(false);
-    if !is_mz {
+    if let Err(err) = validate_installer_magic(&part_path, is_macos) {
         let _ = fs::remove_file(&part_path);
-        return Err("İndirilen güncelleme dosyası geçerli bir Windows kurulumu (PE/MZ) değil.".into());
+        return Err(err);
     }
 
     let mut rename_err: Option<std::io::Error> = None;
@@ -837,16 +978,37 @@ pub async fn download_and_launch_self_update(
         return Err(format!("Güncelleme dosyası hazırlanamadı: {e}"));
     }
 
-    app.opener()
-        .open_path(installer_path.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| format!("Kurulum başlatılamadı: {e}"))?;
+    #[cfg(target_os = "macos")]
+    {
+        if std::process::Command::new("open")
+            .arg(&installer_path)
+            .spawn()
+            .is_err()
+        {
+            app.opener()
+                .open_path(installer_path.to_string_lossy().to_string(), None::<&str>)
+                .map_err(|e| format!("DMG kurulumu açılamadı: {e}"))?;
+        }
+        let app_handle = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(900));
+            app_handle.exit(0);
+        });
+    }
 
-    // Release FMReduxLauncher.exe file lock smoothly so the NSIS updater can upgrade in place.
-    let app_handle = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(700));
-        app_handle.exit(0);
-    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.opener()
+            .open_path(installer_path.to_string_lossy().to_string(), None::<&str>)
+            .map_err(|e| format!("Kurulum başlatılamadı: {e}"))?;
+
+        // Release FMReduxLauncher.exe file lock smoothly so the NSIS updater can upgrade in place.
+        let app_handle = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            app_handle.exit(0);
+        });
+    }
 
     Ok(format!("Güncelleme doğrulandı ve başlatıldı: {}", installer_path.display()))
 }
@@ -1059,5 +1221,56 @@ mod tests {
             updates[0].download_url.as_deref(),
             Some("https://cdn.fmredux.com/graphics/faces/FMRedux_Faces_v2027.05.fmrpack")
         );
+    }
+
+    #[test]
+    fn selects_os_specific_launcher_update_and_validates_dmg_magic() {
+        let win_only = serde_json::json!({
+            "version": "0.2.0",
+            "downloadUrl": "https://cdn.fmredux.com/launcher/FMRedux_Launcher_0.2.0_x64-setup.exe",
+            "sha256": "a".repeat(64)
+        });
+        assert!(select_launcher_update_for_os(&win_only, false).is_some());
+        assert!(select_launcher_update_for_os(&win_only, true).is_none());
+
+        let with_macos = serde_json::json!({
+            "version": "0.2.0",
+            "downloadUrl": "https://cdn.fmredux.com/launcher/FMRedux_Launcher_0.2.0_x64-setup.exe",
+            "macos": {
+                "version": "0.2.0",
+                "manifestUrl": "https://cdn.fmredux.com/launcher/latest-macos.json"
+            }
+        });
+        let mac_obj = select_launcher_update_for_os(&with_macos, true).unwrap();
+        assert_eq!(
+            mac_obj["manifestUrl"],
+            "https://cdn.fmredux.com/launcher/latest-macos.json"
+        );
+
+        let direct_dmg = serde_json::json!({
+            "version": "0.2.0",
+            "downloadUrl": "https://cdn.fmredux.com/launcher/FMRedux_Launcher_0.2.0_universal.dmg",
+            "sha256": "b".repeat(64)
+        });
+        assert!(select_launcher_update_for_os(&direct_dmg, true).is_some());
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dmg = tmp.path().join("test.dmg");
+        let mut dmg_bytes = vec![0u8; 1024];
+        let trailer_pos = dmg_bytes.len() - 512;
+        dmg_bytes[trailer_pos..trailer_pos + 4].copy_from_slice(b"koly");
+        fs::write(&dmg, &dmg_bytes).unwrap();
+        assert!(validate_installer_magic(&dmg, true).is_ok());
+
+        let html = tmp.path().join("err.dmg");
+        fs::write(&html, vec![b'<'; 600]).unwrap();
+        assert!(validate_installer_magic(&html, true).is_err());
+
+        let exe_as_dmg = tmp.path().join("win.dmg");
+        let mut exe_bytes = vec![0u8; 600];
+        exe_bytes[0..2].copy_from_slice(b"MZ");
+        fs::write(&exe_as_dmg, &exe_bytes).unwrap();
+        assert!(validate_installer_magic(&exe_as_dmg, true).is_err());
+        assert!(validate_installer_magic(&exe_as_dmg, false).is_ok());
     }
 }

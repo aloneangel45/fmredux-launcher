@@ -392,9 +392,22 @@ pub fn bootstrap_file_path() -> PathBuf {
             return PathBuf::from(trimmed).join("bootstrap.json");
         }
     }
+    #[cfg(windows)]
     if let Ok(appdata) = std::env::var("APPDATA") {
         return PathBuf::from(appdata)
             .join("FMReduxLauncher")
+            .join("bootstrap.json");
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        return home
+            .join("Library/Application Support/FMReduxLauncher")
+            .join("bootstrap.json");
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        return home
+            .join(".local/share/FMReduxLauncher")
             .join("bootstrap.json");
     }
     PathBuf::from("bootstrap.json")

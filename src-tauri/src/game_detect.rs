@@ -2,7 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use sysinfo::System;
+#[cfg(windows)]
 use winreg::RegKey;
+#[cfg(windows)]
 use winreg::enums::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,12 +81,32 @@ pub fn resolve_launch_game<'a>(
         .or_else(|| games.first())
 }
 
+pub fn is_fm_process_name_windows(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    n == "fm.exe" || n == "fm26.exe" || n == "fm27.exe"
+}
+
+pub fn is_fm_process_name_macos(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    if n == "fm" || n == "fm26" || n == "fm27" || n == "football manager" {
+        return true;
+    }
+    n.starts_with("football manager ") && !is_fm_utility_or_non_main_app(&n)
+}
+
 pub fn is_fm_running() -> bool {
     let mut sys = System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     sys.processes().values().any(|p| {
-        let n = p.name().to_string_lossy().to_ascii_lowercase();
-        n == "fm.exe" || n == "fm26.exe" || n == "fm27.exe"
+        let name = p.name().to_string_lossy();
+        #[cfg(windows)]
+        {
+            is_fm_process_name_windows(&name)
+        }
+        #[cfg(not(windows))]
+        {
+            is_fm_process_name_macos(&name)
+        }
     })
 }
 
@@ -141,9 +163,66 @@ pub fn read_build_hint(game_dir: &Path) -> Option<String> {
     None
 }
 
+pub fn find_macos_fm_app(dir: &Path) -> Option<PathBuf> {
+    let direct = dir.join("fm.app");
+    if direct.exists() {
+        return Some(direct);
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return None;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let lower = name.to_ascii_lowercase();
+        if !lower.ends_with(".app") {
+            continue;
+        }
+        if lower == "fm.app"
+            || (lower.starts_with("football manager") && !is_fm_utility_or_non_main_app(&name))
+        {
+            return Some(p);
+        }
+    }
+    None
+}
+
+pub fn has_fm_executable(dir: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        dir.join("fm.exe").exists()
+    }
+    #[cfg(not(windows))]
+    {
+        find_macos_fm_app(dir).is_some() || dir.join("fm.exe").exists()
+    }
+}
+
+pub fn is_macos_unity_app(app: &Path) -> bool {
+    let contents = app.join("Contents");
+    if !contents.is_dir() {
+        return false;
+    }
+    contents.join("Frameworks/GameAssembly.dylib").exists()
+        || contents.join("Frameworks/UnityPlayer.dylib").exists()
+        || contents.join("Resources/Data/il2cpp_data").is_dir()
+        || contents.join("Resources/Data/globalgamemanagers").exists()
+        || contents.join("Resources/Data/boot.config").exists()
+}
+
 pub fn is_unity_fm_dir(dir: &Path) -> bool {
-    dir.join("fm_Data").is_dir()
+    if dir.join("fm_Data").is_dir()
         && (dir.join("GameAssembly.dll").exists() || dir.join("UnityPlayer.dll").exists())
+    {
+        return true;
+    }
+    if let Some(app) = find_macos_fm_app(dir) {
+        return is_macos_unity_app(&app);
+    }
+    false
 }
 
 pub fn is_fm_utility_or_non_main_app(name: &str) -> bool {
@@ -179,6 +258,7 @@ pub fn infer_fm_version(name_or_dir: &str) -> String {
     "unknown".to_string()
 }
 
+#[cfg(windows)]
 fn read_steam_path() -> Option<PathBuf> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     if let Ok(key) = hkcu.open_subkey("Software\\Valve\\Steam") {
@@ -200,6 +280,99 @@ fn read_steam_path() -> Option<PathBuf> {
     None
 }
 
+#[cfg(target_os = "macos")]
+fn read_steam_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let steam = home.join("Library/Application Support/Steam");
+    if steam.exists() {
+        Some(steam)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn read_steam_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    for rel in [".local/share/Steam", ".steam/steam"] {
+        let p = home.join(rel);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn collect_steam_roots(scan_all_drives: bool) -> Vec<PathBuf> {
+    let mut steam_roots: Vec<PathBuf> = Vec::new();
+    if let Some(steam_path) = read_steam_path() {
+        steam_roots.push(steam_path.clone());
+        let vdf = steam_path.join("steamapps").join("libraryfolders.vdf");
+        if let Ok(content) = fs::read_to_string(&vdf) {
+            for r in parse_library_folders_vdf(&content) {
+                if !steam_roots.contains(&r) {
+                    steam_roots.push(r);
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        for fixed in [
+            "C:\\Program Files (x86)\\Steam",
+            "C:\\Program Files\\Steam",
+        ] {
+            let pb = PathBuf::from(fixed);
+            if pb.exists() && !steam_roots.contains(&pb) {
+                steam_roots.push(pb);
+            }
+        }
+        if scan_all_drives {
+            for letter in b'C'..=b'Z' {
+                let drv = letter as char;
+                for sub in [
+                    "SteamLibrary",
+                    "Steam",
+                    "Games\\Steam",
+                    "Games\\SteamLibrary",
+                    "Oyunlar\\Steam",
+                    "Oyunlar\\SteamLibrary",
+                    "Program Files (x86)\\Steam",
+                    "Program Files\\Steam",
+                ] {
+                    let pb = PathBuf::from(format!("{drv}:\\{sub}"));
+                    if pb.exists() && !steam_roots.contains(&pb) {
+                        steam_roots.push(pb);
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = scan_all_drives;
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            let mac_steam = home.join("Library/Application Support/Steam");
+            if mac_steam.exists() && !steam_roots.contains(&mac_steam) {
+                steam_roots.push(mac_steam);
+            }
+        }
+        if let Ok(entries) = fs::read_dir("/Volumes") {
+            for entry in entries.flatten() {
+                let cand = entry.path().join("SteamLibrary");
+                if cand.is_dir() && !steam_roots.contains(&cand) {
+                    steam_roots.push(cand);
+                }
+            }
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = scan_all_drives;
+    }
+    steam_roots
+}
+
 pub fn resolve_windows_documents_dir() -> Option<PathBuf> {
     if let Ok(over) = std::env::var("FMREDUX_DOCS_DIR") {
         let trimmed = over.trim();
@@ -207,23 +380,38 @@ pub fn resolve_windows_documents_dir() -> Option<PathBuf> {
             return Some(PathBuf::from(trimmed));
         }
     }
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    if let Ok(key) =
-        hkcu.open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders")
+    #[cfg(windows)]
     {
-        if let Ok(mut raw) = key.get_value::<String, _>("Personal") {
-            if let Ok(profile) = std::env::var("USERPROFILE") {
-                raw = raw.replace("%USERPROFILE%", &profile);
-            }
-            let pb = PathBuf::from(raw.trim());
-            if !pb.as_os_str().is_empty() {
-                return Some(pb);
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        if let Ok(key) =
+            hkcu.open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders")
+        {
+            if let Ok(mut raw) = key.get_value::<String, _>("Personal") {
+                if let Ok(profile) = std::env::var("USERPROFILE") {
+                    raw = raw.replace("%USERPROFILE%", &profile);
+                }
+                let pb = PathBuf::from(raw.trim());
+                if !pb.as_os_str().is_empty() {
+                    return Some(pb);
+                }
             }
         }
+        return std::env::var("USERPROFILE")
+            .ok()
+            .map(|u| PathBuf::from(u).join("Documents"));
     }
-    std::env::var("USERPROFILE")
-        .ok()
-        .map(|u| PathBuf::from(u).join("Documents"))
+    #[cfg(target_os = "macos")]
+    {
+        return std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|h| h.join("Library/Application Support"));
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|h| h.join("Documents"))
+    }
 }
 
 pub fn default_fm_user_data_dir(fm_version: &str) -> Option<PathBuf> {
@@ -307,7 +495,7 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
             path: custom.to_string_lossy().to_string(),
             source: "custom".into(),
             app_id: None,
-            has_fm_exe: custom.join("fm.exe").exists(),
+            has_fm_exe: has_fm_executable(custom),
         });
     }
 
@@ -316,27 +504,7 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
     }
 
     // 2. Scan Steam libraries for FM24 (2252570), FM23 (1904540), FM22 (1569040)
-    let mut steam_roots: Vec<PathBuf> = Vec::new();
-    if let Some(steam_path) = read_steam_path() {
-        steam_roots.push(steam_path.clone());
-        let vdf = steam_path.join("steamapps").join("libraryfolders.vdf");
-        if let Ok(content) = fs::read_to_string(&vdf) {
-            for r in parse_library_folders_vdf(&content) {
-                if !steam_roots.contains(&r) {
-                    steam_roots.push(r);
-                }
-            }
-        }
-    }
-    for fixed in [
-        "C:\\Program Files (x86)\\Steam",
-        "C:\\Program Files\\Steam",
-    ] {
-        let pb = PathBuf::from(fixed);
-        if pb.exists() && !steam_roots.contains(&pb) {
-            steam_roots.push(pb);
-        }
-    }
+    let steam_roots = collect_steam_roots(false);
 
     for root in &steam_roots {
         let steamapps = root.join("steamapps");
@@ -363,6 +531,7 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
                 };
                 let game_dir = steamapps.join("common").join(&installdir);
                 if game_dir.is_dir() {
+                    let has_exe = has_fm_executable(&game_dir);
                     push_unique(LaunchableFmGame {
                         id: id.into(),
                         fm_version: norm_ver.into(),
@@ -371,7 +540,7 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
                         path: game_dir.to_string_lossy().to_string(),
                         source: "steam".into(),
                         app_id: Some(appid),
-                        has_fm_exe: game_dir.join("fm.exe").exists(),
+                        has_fm_exe: has_exe,
                     });
                 }
             }
@@ -379,56 +548,77 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
     }
 
     // 3. Scan Epic Games manifests for FM24 / FM23 / FM22
-    let epic_dir = PathBuf::from("C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests");
-    if let Ok(entries) = fs::read_dir(epic_dir) {
-        for entry in entries.flatten() {
-            if entry.path().extension().and_then(|s| s.to_str()) != Some("item") {
-                continue;
-            }
-            let Ok(raw) = fs::read_to_string(entry.path()) else {
-                continue;
-            };
-            let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
-                continue;
-            };
-            let display = val
-                .get("DisplayName")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            if !display.to_ascii_lowercase().contains("football manager")
-                || is_fm_utility_or_non_main_app(display)
-            {
-                continue;
-            }
-            let loc = val
-                .get("InstallLocation")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            if loc.is_empty() {
-                continue;
-            }
-            let ver = infer_fm_version(display);
-            let Some((id, norm_ver, label)) = normalize_fm_game_id(&ver, None) else {
-                continue;
-            };
-            let game_dir = PathBuf::from(loc);
-            let epic_launch_id = format_epic_launch_id(&val);
-            if game_dir.is_dir() {
-                push_unique(LaunchableFmGame {
-                    id: id.into(),
-                    fm_version: norm_ver.into(),
-                    label: label.into(),
-                    name: display.to_string(),
-                    path: game_dir.to_string_lossy().to_string(),
-                    source: "epic".into(),
-                    app_id: epic_launch_id,
-                    has_fm_exe: game_dir.join("fm.exe").exists(),
-                });
+    let mut epic_manifest_dirs: Vec<PathBuf> = Vec::new();
+    #[cfg(windows)]
+    {
+        epic_manifest_dirs.push(PathBuf::from(
+            "C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests",
+        ));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        epic_manifest_dirs.push(PathBuf::from(
+            "/Users/Shared/Epic Games/EpicGamesLauncher/Data/Manifests",
+        ));
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            epic_manifest_dirs.push(
+                home.join("Library/Application Support/Epic/EpicGamesLauncher/Data/Manifests"),
+            );
+        }
+    }
+    for epic_dir in epic_manifest_dirs {
+        if let Ok(entries) = fs::read_dir(epic_dir) {
+            for entry in entries.flatten() {
+                if entry.path().extension().and_then(|s| s.to_str()) != Some("item") {
+                    continue;
+                }
+                let Ok(raw) = fs::read_to_string(entry.path()) else {
+                    continue;
+                };
+                let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                    continue;
+                };
+                let display = val
+                    .get("DisplayName")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if !display.to_ascii_lowercase().contains("football manager")
+                    || is_fm_utility_or_non_main_app(display)
+                {
+                    continue;
+                }
+                let loc = val
+                    .get("InstallLocation")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if loc.is_empty() {
+                    continue;
+                }
+                let ver = infer_fm_version(display);
+                let Some((id, norm_ver, label)) = normalize_fm_game_id(&ver, None) else {
+                    continue;
+                };
+                let game_dir = PathBuf::from(loc);
+                let epic_launch_id = format_epic_launch_id(&val);
+                if game_dir.is_dir() {
+                    let has_exe = has_fm_executable(&game_dir);
+                    push_unique(LaunchableFmGame {
+                        id: id.into(),
+                        fm_version: norm_ver.into(),
+                        label: label.into(),
+                        name: display.to_string(),
+                        path: game_dir.to_string_lossy().to_string(),
+                        source: "epic".into(),
+                        app_id: epic_launch_id,
+                        has_fm_exe: has_exe,
+                    });
+                }
             }
         }
     }
 
     // 4. Scan XboxGames / common roots for FM24 / FM23 / FM22
+    #[cfg(windows)]
     for letter in b'C'..=b'Z' {
         let drv = letter as char;
         for (id, ver, label, folder) in [
@@ -489,7 +679,7 @@ pub fn detect_games() -> Vec<DetectedGame> {
                     path: p.to_string_lossy().to_string(),
                     source: "custom".into(),
                     app_id: None,
-                    has_fm_exe: p.join("fm.exe").exists(),
+                    has_fm_exe: has_fm_executable(&p),
                 }];
             }
         }
@@ -501,45 +691,7 @@ pub fn detect_games() -> Vec<DetectedGame> {
     let mut found: Vec<DetectedGame> = Vec::new();
     let mut seen_paths: Vec<String> = Vec::new();
 
-    let mut steam_roots: Vec<PathBuf> = Vec::new();
-    if let Some(steam_path) = read_steam_path() {
-        steam_roots.push(steam_path.clone());
-        let vdf = steam_path.join("steamapps").join("libraryfolders.vdf");
-        if let Ok(content) = fs::read_to_string(&vdf) {
-            for r in parse_library_folders_vdf(&content) {
-                if !steam_roots.contains(&r) {
-                    steam_roots.push(r);
-                }
-            }
-        }
-    }
-    for fixed in [
-        "C:\\Program Files (x86)\\Steam",
-        "C:\\Program Files\\Steam",
-    ] {
-        let pb = PathBuf::from(fixed);
-        if pb.exists() && !steam_roots.contains(&pb) {
-            steam_roots.push(pb);
-        }
-    }
-    for letter in b'C'..=b'Z' {
-        let drv = letter as char;
-        for sub in [
-            "SteamLibrary",
-            "Steam",
-            "Games\\Steam",
-            "Games\\SteamLibrary",
-            "Oyunlar\\Steam",
-            "Oyunlar\\SteamLibrary",
-            "Program Files (x86)\\Steam",
-            "Program Files\\Steam",
-        ] {
-            let pb = PathBuf::from(format!("{drv}:\\{sub}"));
-            if pb.exists() && !steam_roots.contains(&pb) {
-                steam_roots.push(pb);
-            }
-        }
-    }
+    let steam_roots = collect_steam_roots(true);
 
     for root in &steam_roots {
         let steamapps = root.join("steamapps");
@@ -562,7 +714,7 @@ pub fn detect_games() -> Vec<DetectedGame> {
                                     let key = canon.to_ascii_lowercase();
                                     if !seen_paths.contains(&key) {
                                         seen_paths.push(key);
-                                        let has_exe = game_dir.join("fm.exe").exists();
+                                        let has_exe = has_fm_executable(&game_dir);
                                         found.push(DetectedGame {
                                             fm_version: if ver == "unknown" { "27".into() } else { ver },
                                             name,
@@ -585,7 +737,7 @@ pub fn detect_games() -> Vec<DetectedGame> {
         for ver in ["27", "26"] {
             let folder_name = format!("Football Manager {ver}");
             let game_dir = steamapps.join("common").join(&folder_name);
-            if game_dir.exists() && game_dir.join("fm.exe").exists() && is_unity_fm_dir(&game_dir) {
+            if game_dir.exists() && has_fm_executable(&game_dir) && is_unity_fm_dir(&game_dir) {
                 let canon = game_dir.to_string_lossy().to_string();
                 let key = canon.to_ascii_lowercase();
                 if !seen_paths.contains(&key) {
@@ -605,42 +757,61 @@ pub fn detect_games() -> Vec<DetectedGame> {
     }
 
     // Epic Games manifests
-    let epic_dir = PathBuf::from("C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests");
-    if let Ok(entries) = fs::read_dir(epic_dir) {
-        for entry in entries.flatten() {
-            if entry.path().extension().and_then(|s| s.to_str()) == Some("item") {
-                if let Ok(text) = fs::read_to_string(entry.path()) {
-                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
-                        let name = val
-                            .get("DisplayName")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or_default();
-                        let loc = val
-                            .get("InstallLocation")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or_default();
-                        if name.to_ascii_lowercase().contains("football manager")
-                            && !is_fm_utility_or_non_main_app(name)
-                            && !loc.is_empty()
-                        {
-                            let game_dir = PathBuf::from(loc);
-                            let ver = infer_fm_version(name);
-                            if game_dir.exists()
-                                && is_unity_fm_dir(&game_dir)
-                                && matches!(ver.as_str(), "27" | "26" | "28" | "unknown")
+    let mut epic_manifest_dirs: Vec<PathBuf> = Vec::new();
+    #[cfg(windows)]
+    {
+        epic_manifest_dirs.push(PathBuf::from(
+            "C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests",
+        ));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        epic_manifest_dirs.push(PathBuf::from(
+            "/Users/Shared/Epic Games/EpicGamesLauncher/Data/Manifests",
+        ));
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            epic_manifest_dirs.push(
+                home.join("Library/Application Support/Epic/EpicGamesLauncher/Data/Manifests"),
+            );
+        }
+    }
+    for epic_dir in epic_manifest_dirs {
+        if let Ok(entries) = fs::read_dir(epic_dir) {
+            for entry in entries.flatten() {
+                if entry.path().extension().and_then(|s| s.to_str()) == Some("item") {
+                    if let Ok(text) = fs::read_to_string(entry.path()) {
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
+                            let name = val
+                                .get("DisplayName")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default();
+                            let loc = val
+                                .get("InstallLocation")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default();
+                            if name.to_ascii_lowercase().contains("football manager")
+                                && !is_fm_utility_or_non_main_app(name)
+                                && !loc.is_empty()
                             {
-                                let key = loc.to_ascii_lowercase();
-                                if !seen_paths.contains(&key) {
-                                    seen_paths.push(key);
-                                    found.push(DetectedGame {
-                                        fm_version: if ver == "unknown" { "27".into() } else { ver },
-                                        name: name.to_string(),
-                                        build_hint: read_build_hint(&game_dir),
-                                        path: loc.to_string(),
-                                        source: "epic".into(),
-                                        app_id: format_epic_launch_id(&val),
-                                        has_fm_exe: game_dir.join("fm.exe").exists(),
-                                    });
+                                let game_dir = PathBuf::from(loc);
+                                let ver = infer_fm_version(name);
+                                if game_dir.exists()
+                                    && is_unity_fm_dir(&game_dir)
+                                    && matches!(ver.as_str(), "27" | "26" | "28" | "unknown")
+                                {
+                                    let key = loc.to_ascii_lowercase();
+                                    if !seen_paths.contains(&key) {
+                                        seen_paths.push(key);
+                                        found.push(DetectedGame {
+                                            fm_version: if ver == "unknown" { "27".into() } else { ver },
+                                            name: name.to_string(),
+                                            build_hint: read_build_hint(&game_dir),
+                                            path: loc.to_string(),
+                                            source: "epic".into(),
+                                            app_id: format_epic_launch_id(&val),
+                                            has_fm_exe: has_fm_executable(&game_dir),
+                                        });
+                                    }
                                 }
                             }
                         }
@@ -651,6 +822,7 @@ pub fn detect_games() -> Vec<DetectedGame> {
     }
 
     // Xbox / GamePass PC & standalone common roots across drives
+    #[cfg(windows)]
     for letter in b'C'..=b'Z' {
         let drv = letter as char;
         for ver in ["27", "26"] {
@@ -706,29 +878,48 @@ pub fn default_library_dir(game_dir: Option<&Path>) -> PathBuf {
             return PathBuf::from(trimmed);
         }
     }
-    if let Some(dir) = game_dir {
-        let s = dir.to_string_lossy();
-        if s.len() >= 2 && s.as_bytes()[1] == b':' {
-            let drive_char = (s.as_bytes()[0] as char).to_ascii_uppercase();
-            if drive_char != 'C' && Path::new(&format!("{drive_char}:\\")).exists() {
-                return PathBuf::from(format!("{drive_char}:\\FMReduxLibrary"));
+    #[cfg(windows)]
+    {
+        if let Some(dir) = game_dir {
+            let s = dir.to_string_lossy();
+            if s.len() >= 2 && s.as_bytes()[1] == b':' {
+                let drive_char = (s.as_bytes()[0] as char).to_ascii_uppercase();
+                if drive_char != 'C' && Path::new(&format!("{drive_char}:\\")).exists() {
+                    return PathBuf::from(format!("{drive_char}:\\FMReduxLibrary"));
+                }
             }
         }
-    }
-    if Path::new("D:\\FMReduxLibrary").exists() {
-        return PathBuf::from("D:\\FMReduxLibrary");
-    }
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        if !local.trim().is_empty() {
-            return PathBuf::from(local).join("FMRedux").join("FMReduxLibrary");
+        if Path::new("D:\\FMReduxLibrary").exists() {
+            return PathBuf::from("D:\\FMReduxLibrary");
         }
-    }
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        if !appdata.trim().is_empty() {
-            return PathBuf::from(appdata).join("FMRedux").join("FMReduxLibrary");
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            if !local.trim().is_empty() {
+                return PathBuf::from(local).join("FMRedux").join("FMReduxLibrary");
+            }
         }
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            if !appdata.trim().is_empty() {
+                return PathBuf::from(appdata).join("FMRedux").join("FMReduxLibrary");
+            }
+        }
+        return PathBuf::from("FMReduxLibrary");
     }
-    PathBuf::from("FMReduxLibrary")
+    #[cfg(target_os = "macos")]
+    {
+        let _ = game_dir;
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            return home.join("Library/Application Support/FMReduxLibrary");
+        }
+        return PathBuf::from("FMReduxLibrary");
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = game_dir;
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            return home.join(".local/share/FMReduxLibrary");
+        }
+        PathBuf::from("FMReduxLibrary")
+    }
 }
 
 pub fn find_fm_save_dirs(fm_version: &str) -> Vec<PathBuf> {
@@ -739,9 +930,26 @@ pub fn find_fm_save_dirs(fm_version: &str) -> Vec<PathBuf> {
             out.push(games);
         }
     }
+    #[cfg(windows)]
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         let cloud_games = PathBuf::from(local.trim())
             .join("Sports Interactive")
+            .join(format!("Football Manager {fm_version}"))
+            .join("cloud")
+            .join("games");
+        if cloud_games.exists()
+            && fs::read_dir(&cloud_games)
+                .map(|mut it| it.next().is_some())
+                .unwrap_or(false)
+            && !out.contains(&cloud_games)
+        {
+            out.push(cloud_games);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        let cloud_games = home
+            .join("Library/Application Support/Sports Interactive")
             .join(format!("Football Manager {fm_version}"))
             .join("cloud")
             .join("games");
@@ -811,31 +1019,50 @@ pub fn resolve_epic_launch_uri(game_dir: &Path, app_id_hint: Option<&str>) -> Op
         }
     }
 
-    // 2. Fallback to ProgramData Epic manifests matching `game_dir`
+    // 2. Fallback to Epic manifests matching `game_dir`
     let target_norm = game_dir
         .to_string_lossy()
         .trim_end_matches(&['\\', '/'][..])
         .to_ascii_lowercase();
-    let epic_dir = PathBuf::from("C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests");
-    if let Ok(entries) = fs::read_dir(epic_dir) {
-        for entry in entries.flatten() {
-            if entry.path().extension().and_then(|s| s.to_str()) != Some("item") {
-                continue;
-            }
-            if let Ok(raw) = fs::read_to_string(entry.path()) {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
-                    let loc = val
-                        .get("InstallLocation")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .trim_end_matches(&['\\', '/'][..])
-                        .to_ascii_lowercase();
-                    if !loc.is_empty() && loc == target_norm {
-                        if let Some(id) = format_epic_launch_id(&val) {
-                            let encoded = id.replace(':', "%3A");
-                            return Some(format!(
-                                "com.epicgames.launcher://apps/{encoded}?action=launch&silent=true"
-                            ));
+    let mut epic_manifest_dirs: Vec<PathBuf> = Vec::new();
+    #[cfg(windows)]
+    {
+        epic_manifest_dirs.push(PathBuf::from(
+            "C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests",
+        ));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        epic_manifest_dirs.push(PathBuf::from(
+            "/Users/Shared/Epic Games/EpicGamesLauncher/Data/Manifests",
+        ));
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            epic_manifest_dirs.push(
+                home.join("Library/Application Support/Epic/EpicGamesLauncher/Data/Manifests"),
+            );
+        }
+    }
+    for epic_dir in epic_manifest_dirs {
+        if let Ok(entries) = fs::read_dir(epic_dir) {
+            for entry in entries.flatten() {
+                if entry.path().extension().and_then(|s| s.to_str()) != Some("item") {
+                    continue;
+                }
+                if let Ok(raw) = fs::read_to_string(entry.path()) {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                        let loc = val
+                            .get("InstallLocation")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim_end_matches(&['\\', '/'][..])
+                            .to_ascii_lowercase();
+                        if !loc.is_empty() && loc == target_norm {
+                            if let Some(id) = format_epic_launch_id(&val) {
+                                let encoded = id.replace(':', "%3A");
+                                return Some(format!(
+                                    "com.epicgames.launcher://apps/{encoded}?action=launch&silent=true"
+                                ));
+                            }
                         }
                     }
                 }
@@ -990,5 +1217,26 @@ mod tests {
             resolve_epic_launch_uri(&empty, Some("ns1:item1:App1")).unwrap(),
             "com.epicgames.launcher://apps/ns1%3Aitem1%3AApp1?action=launch&silent=true"
         );
+    }
+
+    #[test]
+    fn detects_macos_app_bundle_and_process_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Football Manager 27");
+        let app = game.join("fm.app");
+        fs::create_dir_all(app.join("Contents/Frameworks")).unwrap();
+        fs::create_dir_all(app.join("Contents/Resources/Data")).unwrap();
+        assert_eq!(find_macos_fm_app(&game).as_deref(), Some(app.as_path()));
+        assert!(!is_macos_unity_app(&app));
+
+        fs::write(app.join("Contents/Frameworks/GameAssembly.dylib"), b"DYLIB").unwrap();
+        assert!(is_macos_unity_app(&app));
+        assert!(is_unity_fm_dir(&game));
+
+        assert!(is_fm_process_name_macos("fm"));
+        assert!(is_fm_process_name_macos("Football Manager 27"));
+        assert!(!is_fm_process_name_macos("Football Manager 27 Editor"));
+        assert!(is_fm_process_name_windows("fm.exe"));
+        assert!(!is_fm_process_name_windows("fm"));
     }
 }

@@ -52,6 +52,9 @@
         "displayLanguageSelector": true,
         "languages": ["Turkish", "English"]
       }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
     }
   }
 }

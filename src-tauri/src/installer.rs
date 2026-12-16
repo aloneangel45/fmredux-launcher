@@ -2038,10 +2038,7 @@ pub fn apply_fmrpack_delta_patch_chain(
             .collect();
         for link in &mod_links {
             if let Ok(target_abs) = state.resolve_validated_target_path(&link.target_rel) {
-                if junction::exists(&target_abs).unwrap_or(false) {
-                    let _ = junction::delete(&target_abs);
-                    let _ = fs::remove_dir(&target_abs);
-                }
+                let _ = crate::vfs::unmount_junction_only(&target_abs);
             }
         }
         state.active_links.retain(|l| l.mod_id != mod_id);
@@ -2983,42 +2980,87 @@ pub fn launch_fm_game(
         }
     }
 
-    if game.source == "steam" {
-        let app_id_opt = game
-            .app_id
-            .clone()
-            .or_else(|| crate::game_detect::known_steam_app_id(&game.id).map(String::from));
-        if let Some(app_id) = app_id_opt {
-            let uri = format!("steam://rungameid/{app_id}");
-            app.opener()
-                .open_url(&uri, None::<&str>)
-                .map_err(|e| format!("Steam başlatılamadı: {e}"))?;
-            return Ok(format!(
-                "{} Steam üzerinden başlatılıyor (AppID {app_id})",
-                game.label
-            ));
+    #[cfg(target_os = "macos")]
+    {
+        if game.source == "steam" {
+            let app_id_opt = game
+                .app_id
+                .clone()
+                .or_else(|| crate::game_detect::known_steam_app_id(&game.id).map(String::from));
+            if let Some(app_id) = app_id_opt {
+                let uri = format!("steam://rungameid/{app_id}");
+                std::process::Command::new("open")
+                    .arg(&uri)
+                    .spawn()
+                    .map_err(|e| format!("Steam başlatılamadı: {e}"))?;
+                return Ok(format!(
+                    "{} Steam üzerinden başlatılıyor (AppID {app_id})",
+                    game.label
+                ));
+            }
         }
+
+        if game.source == "epic" || target_dir.join(".egstore").is_dir() {
+            if let Some(uri) =
+                crate::game_detect::resolve_epic_launch_uri(&target_dir, game.app_id.as_deref())
+            {
+                std::process::Command::new("open")
+                    .arg(&uri)
+                    .spawn()
+                    .map_err(|e| format!("Epic Games başlatılamadı: {e}"))?;
+                return Ok(format!("{} Epic Games üzerinden başlatılıyor.", game.label));
+            }
+        }
+
+        let Some(fm_app) = crate::game_detect::find_macos_fm_app(&target_dir) else {
+            return Err(format!("{} için fm.app bulunamadı.", game.label));
+        };
+        std::process::Command::new("open")
+            .arg(&fm_app)
+            .spawn()
+            .map_err(|e| format!("fm.app başlatılamadı: {e}"))?;
+        return Ok(format!("{} başlatıldı.", game.label));
     }
 
-    if game.source == "epic" || target_dir.join(".egstore").is_dir() {
-        if let Some(uri) =
-            crate::game_detect::resolve_epic_launch_uri(&target_dir, game.app_id.as_deref())
-        {
-            app.opener()
-                .open_url(&uri, None::<&str>)
-                .map_err(|e| format!("Epic Games başlatılamadı: {e}"))?;
-            return Ok(format!("{} Epic Games üzerinden başlatılıyor.", game.label));
+    #[cfg(not(target_os = "macos"))]
+    {
+        if game.source == "steam" {
+            let app_id_opt = game
+                .app_id
+                .clone()
+                .or_else(|| crate::game_detect::known_steam_app_id(&game.id).map(String::from));
+            if let Some(app_id) = app_id_opt {
+                let uri = format!("steam://rungameid/{app_id}");
+                app.opener()
+                    .open_url(&uri, None::<&str>)
+                    .map_err(|e| format!("Steam başlatılamadı: {e}"))?;
+                return Ok(format!(
+                    "{} Steam üzerinden başlatılıyor (AppID {app_id})",
+                    game.label
+                ));
+            }
         }
-    }
 
-    let fm_exe = target_dir.join("fm.exe");
-    if !fm_exe.exists() {
-        return Err(format!("{} için fm.exe bulunamadı.", game.label));
+        if game.source == "epic" || target_dir.join(".egstore").is_dir() {
+            if let Some(uri) =
+                crate::game_detect::resolve_epic_launch_uri(&target_dir, game.app_id.as_deref())
+            {
+                app.opener()
+                    .open_url(&uri, None::<&str>)
+                    .map_err(|e| format!("Epic Games başlatılamadı: {e}"))?;
+                return Ok(format!("{} Epic Games üzerinden başlatılıyor.", game.label));
+            }
+        }
+
+        let fm_exe = target_dir.join("fm.exe");
+        if !fm_exe.exists() {
+            return Err(format!("{} için fm.exe bulunamadı.", game.label));
+        }
+        app.opener()
+            .open_path(fm_exe.to_string_lossy().to_string(), None::<&str>)
+            .map_err(|e| format!("fm.exe başlatılamadı: {e}"))?;
+        Ok(format!("{} başlatıldı.", game.label))
     }
-    app.opener()
-        .open_path(fm_exe.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| format!("fm.exe başlatılamadı: {e}"))?;
-    Ok(format!("{} başlatıldı.", game.label))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

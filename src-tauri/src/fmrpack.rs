@@ -906,7 +906,7 @@ mod tests {
         assert_eq!(state.active_links.len(), 1); // 1 single junction entry, NOT 91k!
 
         let mounted = docs_dir.join("graphics").join("logos").join("FMRedux_Logos");
-        assert!(junction::exists(&mounted).unwrap());
+        assert!(crate::vfs::is_dir_link(&mounted));
         assert!(mounted.join("config.xml").exists());
         assert!(mounted.join("club").join("1870.png").exists());
         assert!(mounted.join("small").join("club").join("1870.png").exists());
@@ -940,7 +940,7 @@ mod tests {
         )
         .unwrap();
         assert!(on.enabled);
-        assert!(junction::exists(&mounted).unwrap());
+        assert!(crate::vfs::is_dir_link(&mounted));
         assert!(mounted.join("club").join("1870.png").exists());
     }
 
@@ -1135,7 +1135,7 @@ mod tests {
         assert!(tog_v1.enabled);
 
         let mounted = docs_dir.join("graphics").join("logos").join("FMRedux_Logos");
-        assert!(junction::exists(&mounted).unwrap());
+        assert!(crate::vfs::is_dir_link(&mounted));
 
         // 2. Build v1 -> v2 delta patch (3 new: 1011..1013 + 2 updated: 1002, 1005 in green)
         let patch_uids: Vec<(&str, [u8; 4])> = vec![
@@ -1164,7 +1164,7 @@ mod tests {
         assert_eq!(report.total_config_records, 13);
 
         // Verify junction is still intact and points to updated content
-        assert!(junction::exists(&mounted).unwrap());
+        assert!(crate::vfs::is_dir_link(&mounted));
         let main_png_count = fs::read_dir(mounted.join("club"))
             .unwrap()
             .filter_map(|e| e.ok())
@@ -1218,7 +1218,7 @@ mod tests {
         assert!(!mounted.join("club").join("1003.png").exists());
         assert!(!mounted.join("club").join("1004.png").exists());
         assert!(!mounted.join("small").join("club").join("1003.png").exists());
-        assert!(junction::exists(&mounted).unwrap());
+        assert!(crate::vfs::is_dir_link(&mounted));
     }
 
     #[test]
@@ -1261,7 +1261,7 @@ mod tests {
 
         let fm27_mount = docs_fm27.join("graphics").join("logos").join("FMRedux_Logos");
         let fm24_mount = docs_fm24.join("graphics").join("logos").join("FMRedux_Logos");
-        assert!(junction::exists(&fm27_mount).unwrap());
+        assert!(crate::vfs::is_dir_link(&fm27_mount));
         assert!(!fm24_mount.exists());
 
         // Refuses while FM is running
@@ -1286,7 +1286,7 @@ mod tests {
         )
         .unwrap();
         assert!(linked);
-        assert!(junction::exists(&fm24_mount).unwrap());
+        assert!(crate::vfs::is_dir_link(&fm24_mount));
         assert!(fm24_mount.join("config.xml").is_file());
         assert!(fm24_mount.join("club").join("1870.png").is_file());
         assert!(fm24_mount.join("small").join("club").join("1870.png").is_file());
@@ -1303,7 +1303,7 @@ mod tests {
         .unwrap();
         assert!(!unlinked);
         assert!(!fm24_mount.exists());
-        assert!(junction::exists(&fm27_mount).unwrap());
+        assert!(crate::vfs::is_dir_link(&fm27_mount));
         assert!(fm27_mount.join("club").join("1870.png").is_file());
         let lib_png = lib_dir
             .join("packages")
@@ -1318,7 +1318,7 @@ mod tests {
         let count =
             crate::installer::sync_all_graphics_to_target_inner(&mut state, "fm24", false).unwrap();
         assert_eq!(count, 1);
-        assert!(junction::exists(&fm24_mount).unwrap());
+        assert!(crate::vfs::is_dir_link(&fm24_mount));
     }
 
     #[test]
@@ -1394,8 +1394,8 @@ mod tests {
         let studio_fm27 = docs_fm27.join("graphics/faces/FMRedux_Faces");
         let studio_fm24 = docs_fm24.join("graphics/faces/FMRedux_Faces");
         let cutout_fm27 = docs_fm27.join("graphics/faces/FMRedux_Faces_CutOut");
-        assert!(junction::exists(&studio_fm27).unwrap());
-        assert!(junction::exists(&studio_fm24).unwrap());
+        assert!(crate::vfs::is_dir_link(&studio_fm27));
+        assert!(crate::vfs::is_dir_link(&studio_fm24));
 
         // 2. Install & auto-enable Cut-Out facepack -> Studio MUST be auto-disabled on BOTH FM27 and FM24!
         let (_, tog) = crate::installer::install_from_source_with_fm_check(
@@ -1406,7 +1406,7 @@ mod tests {
         )
         .unwrap();
         assert!(tog.auto_disabled_mod.is_some());
-        assert!(junction::exists(&cutout_fm27).unwrap());
+        assert!(crate::vfs::is_dir_link(&cutout_fm27));
         assert!(!studio_fm27.exists());
         assert!(!studio_fm24.exists());
         assert!(!state

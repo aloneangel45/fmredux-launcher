@@ -162,8 +162,63 @@ fn format_dir_create_err(prefix: &str, e: std::io::Error) -> String {
     }
 }
 
-/// Creates an NTFS directory junction at `dst_junction` pointing to `src_dir` (0 extra bytes, ~1ms).
-/// Refuses to overwrite a real non-junction folder so existing user packs are never wiped.
+pub fn is_dir_link(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        junction::exists(path).unwrap_or(false)
+    }
+    #[cfg(unix)]
+    {
+        fs::symlink_metadata(path)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+fn create_dir_link(src_dir: &Path, dst_link: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        junction::create(src_dir, dst_link).map_err(|e| {
+            format!(
+                "Klasör bağlantısı (junction) oluşturulamadı {:?} -> {:?}: {e}",
+                src_dir, dst_link
+            )
+        })
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(src_dir, dst_link).map_err(|e| {
+            format!(
+                "Klasör bağlantısı (symlink) oluşturulamadı {:?} -> {:?}: {e}",
+                src_dir, dst_link
+            )
+        })
+    }
+}
+
+fn remove_dir_link(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        junction::delete(path).map_err(|e| format!("Junction kaldırılamadı {:?}: {e}", path))?;
+        let _ = fs::remove_dir(path);
+        Ok(())
+    }
+    #[cfg(unix)]
+    {
+        fs::remove_file(path)
+            .or_else(|_| fs::remove_dir(path))
+            .map_err(|e| format!("Symlink kaldırılamadı {:?}: {e}", path))
+    }
+}
+
+/// Creates a directory junction (Windows NTFS) or directory symlink (Unix/macOS) at `dst_junction`
+/// pointing to `src_dir` (0 extra bytes, ~1ms).
+/// Refuses to overwrite a real non-link folder so existing user packs are never wiped.
 pub fn mount_junction(src_dir: &Path, dst_junction: &Path) -> Result<(), String> {
     if !src_dir.is_dir() {
         return Err(format!(
@@ -174,29 +229,21 @@ pub fn mount_junction(src_dir: &Path, dst_junction: &Path) -> Result<(), String>
     if let Some(parent) = dst_junction.parent() {
         fs::create_dir_all(parent).map_err(|e| format_dir_create_err("Hedef klasör hatası", e))?;
     }
-    if junction::exists(dst_junction).unwrap_or(false) {
-        let _ = junction::delete(dst_junction);
-        let _ = fs::remove_dir(dst_junction);
-    } else if dst_junction.exists() {
+    if is_dir_link(dst_junction) {
+        let _ = remove_dir_link(dst_junction);
+    } else if dst_junction.exists() || fs::symlink_metadata(dst_junction).is_ok() {
         return Err(format!(
             "Hedef konumda zaten mevcut bir klasör var (üzerine yazılmadı): {}",
             dst_junction.display()
         ));
     }
-    junction::create(src_dir, dst_junction).map_err(|e| {
-        format!(
-            "Klasör bağlantısı (junction) oluşturulamadı {:?} -> {:?}: {e}",
-            src_dir, dst_junction
-        )
-    })
+    create_dir_link(src_dir, dst_junction)
 }
 
-/// Safely removes ONLY an NTFS directory junction reparse point without touching Library source files.
+/// Safely removes ONLY a directory junction/symlink without touching Library source files.
 pub fn unmount_junction_only(dst_junction: &Path) -> Result<bool, String> {
-    if junction::exists(dst_junction).unwrap_or(false) {
-        junction::delete(dst_junction)
-            .map_err(|e| format!("Junction kaldırılamadı {:?}: {e}", dst_junction))?;
-        let _ = fs::remove_dir(dst_junction);
+    if is_dir_link(dst_junction) {
+        remove_dir_link(dst_junction)?;
         return Ok(true);
     }
     Ok(false)
@@ -207,14 +254,12 @@ fn link_file_smart(src: &Path, dst: &Path) -> Result<LinkMethod, String> {
         fs::create_dir_all(parent).map_err(|e| format_dir_create_err("Hedef klasör hatası", e))?;
     }
     if src.is_dir() {
-        if junction::exists(dst).unwrap_or(false) {
-            let _ = junction::delete(dst);
-            let _ = fs::remove_dir(dst);
+        if is_dir_link(dst) {
+            let _ = remove_dir_link(dst);
         } else if dst.exists() {
             let _ = fs::remove_dir_all(dst);
         }
-        junction::create(src, dst)
-            .map_err(|e| format!("Klasör bağlantısı (junction) oluşturulamadı {:?} -> {:?}: {e}", src, dst))?;
+        create_dir_link(src, dst)?;
         return Ok(LinkMethod::Symlink);
     }
     if dst.exists() || fs::symlink_metadata(dst).is_ok() {
@@ -226,6 +271,12 @@ fn link_file_smart(src: &Path, dst: &Path) -> Result<LinkMethod, String> {
     #[cfg(windows)]
     {
         if std::os::windows::fs::symlink_file(src, dst).is_ok() {
+            return Ok(LinkMethod::Symlink);
+        }
+    }
+    #[cfg(unix)]
+    {
+        if std::os::unix::fs::symlink(src, dst).is_ok() {
             return Ok(LinkMethod::Symlink);
         }
     }
@@ -263,9 +314,8 @@ fn cleanup_deployed_links(
         let Ok(target_abs) = state.resolve_validated_target_path(&link.target_rel) else {
             continue;
         };
-        if junction::exists(&target_abs).unwrap_or(false) {
-            let _ = junction::delete(&target_abs);
-            let _ = fs::remove_dir(&target_abs);
+        if is_dir_link(&target_abs) {
+            let _ = remove_dir_link(&target_abs);
             removed_count += 1;
         } else if target_abs.exists() || fs::symlink_metadata(&target_abs).is_ok() {
             let _ = fs::remove_file(&target_abs);
@@ -665,5 +715,29 @@ mod tests {
         let conflicts = detect_conflicts(&st);
         assert_eq!(conflicts.len(), 1);
         assert_eq!(conflicts[0].winner_mod_id, "mod.b");
+    }
+
+    #[test]
+    fn mounts_and_unmounts_dir_link_safely_preserving_source_and_real_dirs() {
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("lib/logos/content");
+        let dst = tmp.path().join("docs/graphics/logos/FMRedux_Logos");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("config.xml"), b"<record/>").unwrap();
+
+        mount_junction(&src, &dst).unwrap();
+        assert!(is_dir_link(&dst));
+        assert!(dst.join("config.xml").is_file());
+
+        assert!(unmount_junction_only(&dst).unwrap());
+        assert!(!is_dir_link(&dst));
+        assert!(!dst.exists());
+        assert!(src.join("config.xml").is_file());
+
+        // Real non-link directory must never be overwritten
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(dst.join("user.txt"), b"keep").unwrap();
+        assert!(mount_junction(&src, &dst).is_err());
+        assert!(dst.join("user.txt").is_file());
     }
 }
