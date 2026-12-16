@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
+#[cfg(not(target_os = "macos"))]
 use tauri_plugin_opener::OpenerExt;
 use walkdir::WalkDir;
 
@@ -2982,6 +2983,7 @@ pub fn launch_fm_game(
 
     #[cfg(target_os = "macos")]
     {
+        let _ = app;
         if game.source == "steam" {
             let app_id_opt = game
                 .app_id

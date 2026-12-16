@@ -151,8 +151,24 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
+      - name: Pre-build Universal fmredux-pack helper binary
+        working-directory: src-tauri
+        run: |
+          cargo build --locked --release --target aarch64-apple-darwin --bin fmredux-pack
+          cargo build --locked --release --target x86_64-apple-darwin --bin fmredux-pack
+          mkdir -p target/universal-apple-darwin/release
+          lipo -create \
+            target/aarch64-apple-darwin/release/fmredux-pack \
+            target/x86_64-apple-darwin/release/fmredux-pack \
+            -output target/universal-apple-darwin/release/fmredux-pack
+
       - name: Build Tauri release & Universal macOS .dmg
-        run: pnpm tauri build --target universal-apple-darwin --bundles dmg
+        shell: bash
+        run: |
+          pnpm tauri build --target universal-apple-darwin --bundles dmg || {
+            echo "Tauri bundle_dmg.sh failed on headless runner; falling back to --bundles app + hdiutil..."
+            pnpm tauri build --target universal-apple-darwin --bundles app
+          }
 
       - name: Stage macOS Universal .dmg artifact
         shell: bash
@@ -160,17 +176,28 @@ jobs:
           VER=$(node -p "require('./package.json').version")
           OUT="dist-release-macos"
           mkdir -p "$OUT"
+          DMG_NAME="FMRedux_Launcher_${VER}_universal.dmg"
 
-          DMG=$(find src-tauri/target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name "*.dmg" | head -n 1)
-          if [ -z "$DMG" ]; then
-            echo "Universal .dmg not found" >&2
-            exit 1
+          DMG=$(find src-tauri/target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name "*.dmg" 2>/dev/null | head -n 1 || true)
+          if [ -n "$DMG" ]; then
+            cp "$DMG" "$OUT/$DMG_NAME"
+          else
+            APP=$(find src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name "*.app" | head -n 1)
+            if [ -z "$APP" ]; then
+              echo "Universal .app not found" >&2
+              exit 1
+            fi
+            STAGE="dmg-stage"
+            rm -rf "$STAGE"
+            mkdir -p "$STAGE"
+            cp -R "$APP" "$STAGE/"
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname "FMRedux Launcher" -srcfolder "$STAGE" -ov -format UDZO "$OUT/$DMG_NAME"
           fi
 
-          DMG_NAME="FMRedux_Launcher_${VER}_universal.dmg"
-          cp "$DMG" "$OUT/$DMG_NAME"
           (cd "$OUT" && shasum -a 256 "$DMG_NAME" > SHA256SUMS-macos.txt)
           ls -lh "$OUT"
+          cat "$OUT/SHA256SUMS-macos.txt"
 
       - name: Upload macOS Universal .dmg artifact
         uses: actions/upload-artifact@v4
