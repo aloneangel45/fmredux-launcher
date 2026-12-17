@@ -351,27 +351,72 @@ pub fn extract_zip_safely<R: Read + Seek>(
 }
 
 fn find_fm27_db_dirs(game_dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let db_root = game_dir.join("shared").join("data").join("database").join("db");
-    if !db_root.exists() {
-        return Err(format!("FM27 veritabanı klasörü bulunamadı: {}", db_root.display()));
-    }
+    let candidates = [
+        game_dir.join("shared").join("data").join("database").join("db"),
+        game_dir
+            .join("fm.app")
+            .join("Contents")
+            .join("Resources")
+            .join("shared")
+            .join("data")
+            .join("database")
+            .join("db"),
+        game_dir
+            .join("fm.app")
+            .join("Contents")
+            .join("shared")
+            .join("data")
+            .join("database")
+            .join("db"),
+        game_dir
+            .join("fm.app")
+            .join("Contents")
+            .join("PlugIns")
+            .join("shared")
+            .join("data")
+            .join("database")
+            .join("db"),
+        game_dir.join("data").join("database").join("db"),
+    ];
+
+    let mut found_root: Option<PathBuf> = None;
     let mut out = Vec::new();
-    let entries = fs::read_dir(&db_root).map_err(|e| format!("Veritabanı okunamadı: {e}"))?;
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if !p.is_dir() {
+    for db_root in &candidates {
+        if !db_root.exists() {
             continue;
         }
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.len() == 4 && name.starts_with("27") && name.chars().all(|c| c.is_ascii_digit()) {
-            out.push(p);
+        if found_root.is_none() {
+            found_root = Some(db_root.clone());
+        }
+        let Ok(entries) = fs::read_dir(db_root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.len() == 4 && name.starts_with("27") && name.chars().all(|c| c.is_ascii_digit()) {
+                out.push(p);
+            }
+        }
+        if !out.is_empty() {
+            break;
         }
     }
+
+    let Some(root_ref) = found_root else {
+        return Err(format!(
+            "FM27 veritabanı klasörü bulunamadı: {}",
+            candidates[0].display()
+        ));
+    };
     out.sort();
     if out.is_empty() {
         return Err(format!(
             "27xx veritabanı alt klasörü bulunamadı: {}",
-            db_root.display()
+            root_ref.display()
         ));
     }
     Ok(out)
@@ -618,5 +663,25 @@ mod tests {
         )
         .unwrap_err();
         assert!(trunc_err.contains("eksik veya bozuk"), "unexpected: {trunc_err}");
+    }
+
+    #[test]
+    fn real_name_fix_discovers_macos_bundle_database_dirs() {
+        let tmp = tempdir().unwrap();
+        let game = tmp.path().join("Football Manager 27");
+        let db = game.join("fm.app/Contents/Resources/shared/data/database/db/2700");
+        fs::create_dir_all(db.join("lnc/all")).unwrap();
+        fs::write(db.join("lnc/all/fake.lnc"), b"FAKE").unwrap();
+
+        assert!(!real_name_fix_status(&game));
+        let msg = apply_real_name_fix(&game, true, false).unwrap();
+        assert!(msg.contains("kuruldu"));
+        assert!(real_name_fix_status(&game));
+        assert!(!db.join("lnc/all/fake.lnc").exists());
+        assert!(db.join("lnc/all/fmredux_real_clubs.lnc").is_file());
+
+        apply_real_name_fix(&game, false, false).unwrap();
+        assert!(!real_name_fix_status(&game));
+        assert!(db.join("lnc/all/fake.lnc").is_file());
     }
 }
