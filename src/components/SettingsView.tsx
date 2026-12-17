@@ -15,8 +15,7 @@ import {
 import { api } from "../lib/tauri";
 import { getMacOsGuide, isMacOS } from "../lib/platform";
 import { ManagerPhotoCard } from "./ManagerPhotoCard";
-import { SUPPORTED_LANGUAGES, normalizeLanguage } from "../i18n";
-import type { AuthUser, BootstrapResponse, LanguageCode, LauncherSettings } from "../types";
+import type { AuthUser, BootstrapResponse, LauncherSettings } from "../types";
 import type { Translation } from "../i18n/tr";
 
 interface SettingsViewProps {
@@ -155,7 +154,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     { id: "general", label: t.settings.tabGeneral, icon: <Sliders className="w-4 h-4" /> },
     {
       id: "manager",
-      label: t.extra.managerProfile,
+      label: boot.state.settings.language === "en" ? "Manager Portrait" : "Menajer Portresi",
       icon: <Camera className="w-4 h-4" />,
     },
     { id: "performance", label: t.settings.tabPerformance, icon: <CheckCircle2 className="w-4 h-4" /> },
@@ -195,7 +194,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="max-w-3xl space-y-10 pb-12">
           {section === "manager" && (
             <ManagerPhotoCard
-              lang={normalizeLanguage(boot.state.settings.language)}
+              lang={boot.state.settings.language === "en" ? "en" : "tr"}
               gameDir={boot.state.gameDir}
               onToast={onToast}
             />
@@ -264,39 +263,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {t.settings.prefsTitle}
                   </h2>
                 </div>
-                <div className="py-4 space-y-3">
+                <div className="py-4 flex items-center justify-between gap-6">
                   <div>
                     <div className="text-sm font-semibold text-white">{t.settings.language}</div>
                     <div className="text-xs text-[var(--text-muted)] mt-0.5">
                       {t.settings.languageDesc}
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                    {SUPPORTED_LANGUAGES.map((item) => {
-                      const active = normalizeLanguage(boot.state.settings.language) === item.code;
-                      return (
-                        <button
-                          key={item.code}
-                          type="button"
-                          onClick={() => updatePref({ language: item.code as LanguageCode })}
-                          className={`px-3 py-2.5 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-2 ${
-                            active
-                              ? "bg-[var(--accent)]/15 border-[var(--accent)] text-white"
-                              : "bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
-                          }`}
-                        >
-                          <span className="text-xs font-semibold truncate">{item.nativeName}</span>
-                          <span
-                            className={`text-[10px] font-label font-extrabold tracking-wider shrink-0 ${
-                              active ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
-                            }`}
-                          >
-                            {item.shortCode}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <select
+                    value={boot.state.settings.language}
+                    onChange={(e) => updatePref({ language: e.target.value as "tr" | "en" })}
+                    className="px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-xs font-semibold outline-none focus:border-[var(--accent)] cursor-pointer"
+                  >
+                    <option value="tr" className="bg-[#0B0F18]">Türkçe</option>
+                    <option value="en" className="bg-[#0B0F18]">English</option>
+                  </select>
                 </div>
               </section>
 
