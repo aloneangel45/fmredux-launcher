@@ -3196,6 +3196,12 @@ pub fn backup_fm_saves_from_dirs(
     library_dir: &str,
 ) -> Result<SaveBackupResult, String> {
     if save_dirs.is_empty() {
+        #[cfg(target_os = "macos")]
+        return Err(
+            "~/Library/Application Support/Sports Interactive/Football Manager 27/games klasörü bulunamadı."
+                .to_string(),
+        );
+        #[cfg(not(target_os = "macos"))]
         return Err(
             "Belgeler\\Sports Interactive\\Football Manager 27\\games klasörü bulunamadı."
                 .to_string(),

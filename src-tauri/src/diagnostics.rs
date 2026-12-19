@@ -95,7 +95,7 @@ pub fn run_health_diagnostics_with_fm(state: &LauncherState, fm_running: bool) -
             id: "fm_running".into(),
             title: "Çalışan Oyun Koruması".into(),
             status: "warn".into(),
-            detail: "fm.exe şu an çalışıyor; dosya değişiklikleri kuyruğa alınır, oyun kapatılmaz.".into(),
+            detail: "Football Manager şu an çalışıyor; dosya değişiklikleri kuyruğa alınır, oyun kapatılmaz.".into(),
             fix_action: None,
         }
     } else {

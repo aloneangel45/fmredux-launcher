@@ -92,7 +92,7 @@ fn parse_run_bepinex_sh(game_dir: &Path) -> (bool, bool, bool) {
         if let Some((k, v)) = lower.split_once('=') {
             let key = k.trim().trim_start_matches("export").trim();
             let val = v.trim().trim_matches(|c| c == '"' || c == '\'');
-            if key == "doorstop_enable" && (val == "false" || val == "0") {
+            if (key == "doorstop_enable" || key == "enabled") && (val == "false" || val == "0") {
                 enabled = false;
             }
             if (key == "doorstop_target_assembly" || key == "target_assembly")
@@ -143,6 +143,10 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
                 }
                 if key.eq_ignore_ascii_case("doorstop_enable") {
                     out_lines.push("doorstop_enable=\"TRUE\"".to_string());
+                    continue;
+                }
+                if key.eq_ignore_ascii_case("enabled") {
+                    out_lines.push("enabled=\"1\"".to_string());
                     continue;
                 }
             }
@@ -1155,7 +1159,11 @@ mod tests {
     fn extracts_macos_bepinex_configures_run_script_and_picks_urls() {
         let tmp = tempdir().unwrap();
         let game = tmp.path().join("Football Manager 27");
-        fs::create_dir_all(game.join("fm.app/Contents")).unwrap();
+        fs::create_dir_all(game.join("fm.app/Contents/MacOS")).unwrap();
+        fs::create_dir_all(game.join("fm.app/Contents/Resources/Data")).unwrap();
+        fs::create_dir_all(game.join("fm.app/Contents/Frameworks")).unwrap();
+        fs::write(game.join("fm.app/Contents/MacOS/Football Manager 27"), b"BIN").unwrap();
+        fs::write(game.join("fm.app/Contents/Frameworks/GameAssembly.dylib"), b"GA").unwrap();
 
         let mut mac_buf = Vec::new();
         {
@@ -1172,7 +1180,7 @@ mod tests {
             zw.write_all(b"DYLIB").unwrap();
             zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/run_bepinex.sh", opts)
                 .unwrap();
-            zw.write_all(b"#!/bin/sh\r\nexecutable_name=\"\"\r\ndoorstop_enable=\"FALSE\"\r\n")
+            zw.write_all(b"#!/bin/sh\r\nexecutable_name=\"\"\r\narchpreference=\"arm64,x86_64\"\r\nenabled=\"0\"\r\ndoorstop_enable=\"FALSE\"\r\n")
                 .unwrap();
             zw.finish().unwrap();
         }
@@ -1188,14 +1196,24 @@ mod tests {
 
         let sh = fs::read_to_string(game.join("run_bepinex.sh")).unwrap();
         assert!(sh.contains("executable_name=\"fm.app\""));
+        assert!(sh.contains("archpreference=\"x86_64\""));
+        assert!(sh.contains("enabled=\"1\""));
         assert!(sh.contains("doorstop_enable=\"TRUE\""));
         assert!(!sh.contains('\r'));
+
+        let cfg = fs::read_to_string(game.join("BepInEx/config/BepInEx.cfg")).unwrap();
+        assert!(cfg.contains("[IL2CPP]"));
+        assert!(cfg.contains("ScanMethodRefs = false"));
 
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = fs::metadata(game.join("run_bepinex.sh")).unwrap().permissions().mode();
             assert_eq!(mode & 0o111, 0o111);
+            assert!(fs::symlink_metadata(game.join("Football Manager 27_Data")).unwrap().file_type().is_symlink());
+            assert!(fs::symlink_metadata(game.join("GameAssembly.dylib")).unwrap().file_type().is_symlink());
+            assert!(fs::symlink_metadata(game.join("GameAssembly.so")).unwrap().file_type().is_symlink());
+            assert!(fs::symlink_metadata(game.join("fm.app/Contents/MacOS/GameAssembly.dylib")).unwrap().file_type().is_symlink());
         }
 
         let html = r#"
