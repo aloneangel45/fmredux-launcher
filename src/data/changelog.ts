@@ -15,6 +15,46 @@ export interface ReleaseEntry {
 
 export const LAUNCHER_CHANGELOG: ReleaseEntry[] = [
   {
+    version: "0.1.5",
+    date: "2026-12-19",
+    headlineTr: "11 Dil Desteği, Kariyer Save Koruyucu, FM26 & FM24 Grafik Modu ve Stabilite",
+    headlineEn: "11 Languages, Career Save Guardian, FM26 & FM24 Graphics Mode & Stability",
+    items: [
+      {
+        titleTr: "11 Dil Desteği ve Arapça Sağdan Sola (RTL) Arayüz",
+        titleEn: "11-Language Localization & Arabic RTL Support",
+        descTr:
+          "Türkçe, İngilizce, Arapça (RTL), Portekizce, İspanyolca, Fransızca, Almanca, Endonezce, İtalyanca, Lehçe ve Japonca arayüz desteği eklendi.",
+        descEn:
+          "Added full UI support for Turkish, English, Arabic (RTL), Portuguese, Spanish, French, German, Indonesian, Italian, Polish, and Japanese.",
+      },
+      {
+        titleTr: "Otomatik Kariyer Save Koruyucu",
+        titleEn: "Automatic Career Save Guardian",
+        descTr:
+          "Oyun kapandıktan sonra son kariyer kaydınızı salt okunur olarak otomatik yedekler (son 5 yedek rotasyonu) ve güvenli tek tık geri yükleme sunar.",
+        descEn:
+          "Automatically backs up your latest .fm career save in read-only mode after closing FM (5-slot rotation) with safe atomic restore.",
+      },
+      {
+        titleTr: "Tam FM26 Desteği & FM27 Olmadan Grafik Paketi Kurulumu",
+        titleEn: "Full FM26 Detection & FM24/23/22 Graphics Mode Without FM27",
+        descTr:
+          "Football Manager 26 ayrı hedef olarak algılanır; bilgisayarında FM27 bulunmayan FM26/24/23/22 oyuncuları da Yüz, Logo, 2D Forma ve Kupa paketlerini doğrudan kurabilir.",
+        descEn:
+          "Football Manager 26 is now detected natively, and FM26/24/23/22 players without FM27 can install Face, Logo, 2D Kit, and Trophy packs directly.",
+      },
+      {
+        titleTr: "Performans, Real Name Fix Rehberi ve Kritik Hata Düzeltmeleri",
+        titleEn: "Performance, Real Name Fix Guide & Critical Bug Fixes",
+        descTr:
+          "Çoklu FM paylaşımındaki arayüz donmaları kaldırıldı, Türkçe karakterli harici mod klasörlerindeki açılış hatası giderildi ve Real Name Fix bilgi kartı eklendi.",
+        descEn:
+          "Eliminated UI freezes during Multi-FM linking, fixed startup crashes on non-ASCII external mod folders, and added a Real Name Fix smart guide.",
+      },
+    ],
+  },
+  {
     version: "0.1.4",
     date: "2026-12-16",
     headlineTr: "Ağ & Bağlantı Kararlılığı, Epic Games Başlatma ve Hızlı BepInEx Kurulumu",

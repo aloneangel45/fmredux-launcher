@@ -237,8 +237,9 @@ fn is_editor_data_file(name: &str) -> bool {
 }
 
 fn strip_suffix_case_insensitive<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
-    if s.len() >= suffix.len() && s[s.len() - suffix.len()..].eq_ignore_ascii_case(suffix) {
-        Some(&s[..s.len() - suffix.len()])
+    let split = s.len().checked_sub(suffix.len())?;
+    if s.is_char_boundary(split) && s[split..].eq_ignore_ascii_case(suffix) {
+        Some(&s[..split])
     } else {
         None
     }
@@ -560,7 +561,11 @@ fn scan_skins(
 
 fn extract_graphics_family(name: &str) -> Option<(String, String)> {
     let trimmed = name.trim();
-    let stripped = if trimmed.len() > 3 && trimmed[..3].eq_ignore_ascii_case("3d ") {
+    let stripped = if trimmed
+        .as_bytes()
+        .get(..3)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"3d "))
+    {
         trimmed[3..].trim()
     } else {
         trimmed
@@ -1297,5 +1302,50 @@ mod tests {
             .targets
             .iter()
             .any(|t| t == "trophies/CustomTrophies"));
+    }
+
+    #[test]
+    fn utf8_multibyte_names_never_panic_in_external_mod_scan() {
+        // Multi-byte UTF-8 chars at byte index 2/3 (en-dash `–`, Turkish `Ü`, `ç`, `ö`, `ğ`, `ş`)
+        assert_eq!(extract_graphics_family("26–27 Formalar"), None);
+        assert_eq!(
+            extract_graphics_family("Üçlü_Paket").map(|(k, _)| k),
+            Some("Üçlü".to_string())
+        );
+        assert_eq!(
+            extract_graphics_family("3D Üçlü - Paket").map(|(k, _)| k),
+            Some("Üçlü".to_string())
+        );
+        assert_eq!(strip_suffix_case_insensitive("gözle", ".fmf"), None);
+        assert_eq!(
+            strip_suffix_case_insensitive("Süper_Lig_26–27.FMF", ".fmf"),
+            Some("Süper_Lig_26–27")
+        );
+
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("FM27");
+        let docs_dir = tmp.path().join("DocsFM27");
+        let lib_dir = tmp.path().join("FMReduxLibrary");
+
+        fs::create_dir_all(docs_dir.join("graphics/kits/26–27 Süper Lig")).unwrap();
+        fs::write(
+            docs_dir.join("graphics/kits/26–27 Süper Lig/config.xml"),
+            b"<record/>",
+        )
+        .unwrap();
+        fs::create_dir_all(docs_dir.join("graphics/faces/Üçlü_Paket")).unwrap();
+        fs::write(
+            docs_dir.join("graphics/faces/Üçlü_Paket/config.xml"),
+            b"<record/>",
+        )
+        .unwrap();
+        fs::create_dir_all(docs_dir.join("editor data")).unwrap();
+        fs::write(docs_dir.join("editor data/gözle.fmf"), b"FMF").unwrap();
+
+        let mut st = LauncherState::new_default(&game_dir, &lib_dir);
+        st.user_docs_dir = Some(docs_dir.to_string_lossy().to_string());
+
+        let found = scan_external_mods(&st);
+        assert_eq!(found.len(), 3);
     }
 }

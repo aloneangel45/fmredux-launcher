@@ -2,11 +2,12 @@ import React, { useEffect, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Sparkles, X } from "lucide-react";
 import { APP_VERSION } from "../lib/tauri";
 import { LAUNCHER_CHANGELOG } from "../data/changelog";
+import type { LanguageCode } from "../types";
 import type { Translation } from "../i18n/tr";
 
 interface WhatsNewModalProps {
   t: Translation;
-  lang: "tr" | "en";
+  lang: LanguageCode;
   justUpdated: boolean;
   onClose: () => void;
 }
@@ -71,7 +72,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-display font-extrabold text-sm text-white">
-                {lang === "en" ? currentRelease.headlineEn : currentRelease.headlineTr}
+                {lang !== "tr" ? currentRelease.headlineEn : currentRelease.headlineTr}
               </span>
               <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                 {currentRelease.date}
@@ -87,10 +88,10 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                   <CheckCircle2 className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
                     <div className="text-xs font-bold text-white">
-                      {lang === "en" ? item.titleEn : item.titleTr}
+                      {lang !== "tr" ? item.titleEn : item.titleTr}
                     </div>
                     <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                      {lang === "en" ? item.descEn : item.descTr}
+                      {lang !== "tr" ? item.descEn : item.descTr}
                     </div>
                   </div>
                 </div>
@@ -118,7 +119,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                     <div key={rel.version} className="space-y-2">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-white">
-                          v{rel.version} — {lang === "en" ? rel.headlineEn : rel.headlineTr}
+                          v{rel.version} — {lang !== "tr" ? rel.headlineEn : rel.headlineTr}
                         </span>
                         <span className="text-[11px] text-[var(--text-muted)]">{rel.date}</span>
                       </div>
@@ -131,9 +132,9 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                             <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0 mt-1.5" />
                             <span>
                               <strong className="text-[var(--text-secondary)]">
-                                {lang === "en" ? it.titleEn : it.titleTr}:
+                                {lang !== "tr" ? it.titleEn : it.titleTr}:
                               </strong>{" "}
-                              {lang === "en" ? it.descEn : it.descTr}
+                              {lang !== "tr" ? it.descEn : it.descTr}
                             </span>
                           </li>
                         ))}

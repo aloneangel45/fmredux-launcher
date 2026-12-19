@@ -32,6 +32,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   const spikerCat = catalog.find((c) => c.id === "fmredux.turkce-spiker");
   const canOneClickSpiker = !!(spikerCat?.downloadUrl || spikerCat?.localSourceDir);
   const gameDirValid = boot.state.gameDir.trim().length > 0;
+  const detectedOtherFms = (boot.state.fmTargets ?? []).filter(
+    (ft) => ft.id !== "fm27" && ft.detected
+  );
+  const otherFmLabelList = detectedOtherFms.map((ft) => ft.label).join("/");
+  const isTr = boot.state.settings.language === "tr";
   const macMode = isMacOS();
   const macGuide = getMacOsGuide(boot.state.settings.language);
   const [macCopied, setMacCopied] = useState(false);
@@ -125,6 +130,35 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 </div>
               )}
             </div>
+            {!gameDirValid && (
+              <div className="rounded-2xl p-4 bg-sky-500/10 border border-sky-400/25 space-y-3 text-xs">
+                <div className="text-sky-200 font-semibold leading-relaxed">
+                  {detectedOtherFms.length > 0
+                    ? isTr
+                      ? `FM27 bulunamadı ancak ${otherFmLabelList} algılandı! Yüz, Logo, 2D Forma ve Kupa paketlerini FM27 olmadan doğrudan kurabilirsiniz.`
+                      : `FM27 not found, but ${otherFmLabelList} was detected! You can install Face, Logo, 2D Kit, and Trophy packs directly without FM27.`
+                    : isTr
+                      ? "Sadece FM26/24/23/22 için grafik paketi (Yüz, Logo, 2D Forma, Kupa) kuracaksanız FM27 seçmeden devam edebilirsiniz."
+                      : "If you only want graphics packs (Faces, Logos, 2D Kits, Trophies) for FM26/24/23/22, you can continue without selecting FM27."}
+                </div>
+                <button
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await onFinish();
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="w-full py-2.5 px-4 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-100 font-display font-bold text-xs transition cursor-pointer disabled:opacity-50"
+                >
+                  {isTr
+                    ? `Sadece ${otherFmLabelList || "FM24/23/22"} Grafik Paketi Kuracağım (Devam Et)`
+                    : `Continue for ${otherFmLabelList || "FM24/23/22"} Graphics Packs Only`}
+                </button>
+              </div>
+            )}
             <button
               onClick={() => setStep(2)}
               className="fmredux-launch-btn w-full py-3 rounded-full text-white font-display font-bold cursor-pointer"
@@ -145,7 +179,14 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 <div className="font-bold text-sm">
                   {spikerInstalled ? t.onboarding.spikerInstalledTitle : t.onboarding.spikerReadyTitle}
                 </div>
-                <div className="text-xs text-[var(--text-muted)]">{t.onboarding.spikerSub}</div>
+                <div className="text-xs text-[var(--text-muted)]">
+                  {t.onboarding.spikerSub}
+                  {!gameDirValid && (
+                    <span className="ml-2 text-amber-300 font-semibold">
+                      · {isTr ? "Yalnızca FM27 gerektirir" : "Requires FM27 only"}
+                    </span>
+                  )}
+                </div>
               </div>
               {spikerInstalled ? (
                 <span className="px-3.5 py-1.5 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-bold flex items-center gap-1">
@@ -153,7 +194,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 </span>
               ) : canOneClickSpiker ? (
                 <button
-                  disabled={busy}
+                  disabled={busy || !gameDirValid}
                   onClick={async () => {
                     setBusy(true);
                     try {
@@ -162,7 +203,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       setBusy(false);
                     }
                   }}
-                  className="fmredux-launch-btn px-4 py-2 rounded-full text-white text-xs font-display font-bold cursor-pointer"
+                  className="fmredux-launch-btn px-4 py-2 rounded-full text-white text-xs font-display font-bold cursor-pointer disabled:opacity-45"
                 >
                   {busy ? t.library.installing : t.onboarding.oneClickInstall}
                 </button>

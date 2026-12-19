@@ -1,13 +1,14 @@
 import React, { useState } from "react";
 import { Bug, ExternalLink, Eye, EyeOff, Lock, Mail, Minus, Rocket, ShieldCheck, Square, User, X } from "lucide-react";
 import { APP_VERSION, api } from "../lib/tauri";
-import type { AuthSessionStatus } from "../types";
+import type { AuthSessionStatus, LanguageCode } from "../types";
 import type { Translation } from "../i18n/tr";
+import { LanguageDropdown } from "./LanguageDropdown";
 
 interface AuthGateViewProps {
   t: Translation;
-  lang: "tr" | "en";
-  onToggleLang: () => void;
+  lang: LanguageCode;
+  onSelectLang: (next: LanguageCode) => void;
   onOpenBugReport: () => void;
   onAuthenticated: (status: AuthSessionStatus) => void;
 }
@@ -15,7 +16,7 @@ interface AuthGateViewProps {
 export const AuthGateView: React.FC<AuthGateViewProps> = ({
   t,
   lang,
-  onToggleLang,
+  onSelectLang,
   onOpenBugReport,
   onAuthenticated,
 }) => {
@@ -39,7 +40,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
       if (res.authenticated && res.user) {
         onAuthenticated(res);
       } else {
-        setError(lang === "en" ? "Authentication failed." : "Kimlik doğrulama başarısız.");
+        setError(lang === "tr" ? "Kimlik doğrulama başarısız." : "Authentication failed.");
       }
     } catch (err) {
       setError(String(err));
@@ -78,13 +79,11 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
             <Bug className="w-3 h-3 text-[var(--accent)]" />
             <span>{t.bugReport.btnLabel}</span>
           </button>
-          <button
-            type="button"
-            onClick={onToggleLang}
-            className="px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-[10px] font-label font-extrabold uppercase tracking-wider text-[var(--text-secondary)] hover:text-white transition cursor-pointer"
-          >
-            {lang.toUpperCase()}
-          </button>
+          <LanguageDropdown
+            lang={lang}
+            onSelectLang={onSelectLang}
+            title={t.extra.chooseLanguageLabel}
+          />
           <div className="w-px h-4 bg-white/10 mx-1" />
           <button
             type="button"

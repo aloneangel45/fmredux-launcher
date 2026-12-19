@@ -89,21 +89,24 @@ pub struct BootstrapResponse {
     pub external_mods: Vec<ExternalModItem>,
 }
 
-fn build_bootstrap_response(ctx: &AppContext) -> BootstrapResponse {
-    crate::discord_rpc::update_rpc_context(&ctx.state);
+fn build_bootstrap_response_for_state(state: LauncherState) -> BootstrapResponse {
+    crate::discord_rpc::update_rpc_context(&state);
     let games = detect_games();
-    let game_path = PathBuf::from(&ctx.state.game_dir);
-    let fm27_custom = if ctx.state.game_dir.trim().is_empty() {
+    let game_path = PathBuf::from(&state.game_dir);
+    let fm27_custom = if state.game_dir.trim().is_empty() {
         None
     } else {
         Some(game_path.as_path())
     };
     let launchable_games = crate::game_detect::detect_all_fm_games(fm27_custom);
     let bepinex = inspect_bepinex(&game_path);
-    let conflicts = detect_conflicts(&ctx.state);
-    let external_mods = scan_external_mods(&ctx.state);
+    let conflicts = detect_conflicts(&state);
+    let external_mods = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        scan_external_mods(&state)
+    }))
+    .unwrap_or_default();
     BootstrapResponse {
-        state: ctx.state.clone(),
+        state,
         detected_games: games,
         launchable_games,
         bepinex,
@@ -111,6 +114,16 @@ fn build_bootstrap_response(ctx: &AppContext) -> BootstrapResponse {
         conflicts,
         external_mods,
     }
+}
+
+fn build_bootstrap_response(ctx: &AppContext) -> BootstrapResponse {
+    build_bootstrap_response_for_state(ctx.state.clone())
+}
+
+async fn build_bootstrap_response_async(state: LauncherState) -> Result<BootstrapResponse, String> {
+    tokio::task::spawn_blocking(move || build_bootstrap_response_for_state(state))
+        .await
+        .map_err(|e| format!("Durum taraması tamamlanamadı: {e}"))
 }
 
 pub fn init_app_context() -> AppContext {
@@ -200,28 +213,43 @@ pub fn check_fm_running_cmd() -> bool {
 }
 
 #[tauri::command]
-pub fn scan_external_mods_cmd(
+pub async fn scan_external_mods_cmd(
     ctx: State<'_, Mutex<AppContext>>,
 ) -> Result<Vec<ExternalModItem>, String> {
-    let guard = ctx.lock().map_err(|_| "State lock hatası")?;
-    Ok(scan_external_mods(&guard.state))
+    let state = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan_external_mods(&state)))
+            .unwrap_or_default()
+    })
+    .await
+    .map_err(|e| format!("Harici mod taraması başarısız: {e}"))
 }
 
 #[tauri::command]
-pub fn toggle_external_mod_cmd(
+pub async fn toggle_external_mod_cmd(
     ctx: State<'_, Mutex<AppContext>>,
     kind: ExternalModKind,
     targets: Vec<String>,
     enable: bool,
 ) -> Result<BootstrapResponse, String> {
-    let fm_running = is_fm_running();
-    let guard = ctx.lock().map_err(|_| "State lock hatası")?;
-    toggle_external_mod_targets(&guard.state, kind, &targets, enable, fm_running)?;
-    Ok(build_bootstrap_response(&guard))
+    let state = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        let fm_running = is_fm_running();
+        toggle_external_mod_targets(&state, kind, &targets, enable, fm_running)?;
+        Ok(build_bootstrap_response_for_state(state))
+    })
+    .await
+    .map_err(|e| format!("Harici mod geçişi başarısız: {e}"))?
 }
 
 #[tauri::command]
-pub fn set_game_dir(
+pub async fn set_game_dir(
     ctx: State<'_, Mutex<AppContext>>,
     path: String,
 ) -> Result<BootstrapResponse, String> {
@@ -250,15 +278,29 @@ pub fn set_game_dir(
                 .into(),
         );
     }
-    let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
-    guard.state.game_dir = clean_path;
-    crate::installer::reconcile_preinstalled_fmredux_mods(&mut guard.state);
-    guard.state.save()?;
-    save_bootstrap(&BootstrapPointer {
-        game_dir: guard.state.game_dir.clone(),
-        library_dir: guard.state.library_dir.clone(),
-    })?;
-    Ok(build_bootstrap_response(&guard))
+    let mut state = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.clone()
+    };
+    let (next_state, boot) = tokio::task::spawn_blocking(move || -> Result<(LauncherState, BootstrapResponse), String> {
+        state.game_dir = clean_path;
+        crate::installer::reconcile_preinstalled_fmredux_mods(&mut state);
+        state.refresh_fm_targets();
+        state.save()?;
+        save_bootstrap(&BootstrapPointer {
+            game_dir: state.game_dir.clone(),
+            library_dir: state.library_dir.clone(),
+        })?;
+        let boot = build_bootstrap_response_for_state(state.clone());
+        Ok((state, boot))
+    })
+    .await
+    .map_err(|e| format!("Oyun klasörü güncellenemedi: {e}"))??;
+    {
+        let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state = next_state;
+    }
+    Ok(boot)
 }
 
 #[tauri::command]
@@ -712,141 +754,205 @@ pub async fn update_mod_with_delta_cmd(
 }
 
 #[tauri::command]
-pub fn toggle_mod(
+pub async fn toggle_mod(
     ctx: State<'_, Mutex<AppContext>>,
     mod_id: String,
     enabled: bool,
 ) -> Result<(ToggleResult, BootstrapResponse), String> {
-    let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
-    let fm_running = is_fm_running();
-    let res = match set_mod_enabled_with_fm_check(&mut guard.state, &mod_id, enabled, fm_running) {
-        Ok(r) => r,
-        Err(err) => {
-            report_rust_error(&format!("mod.toggle:{mod_id}"), &err, None);
-            return Err(err);
-        }
+    let mut state = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.clone()
     };
-    let boot = build_bootstrap_response(&guard);
+    let (res, next_state, boot) = tokio::task::spawn_blocking(
+        move || -> Result<(ToggleResult, LauncherState, BootstrapResponse), String> {
+            let fm_running = is_fm_running();
+            let res = match set_mod_enabled_with_fm_check(&mut state, &mod_id, enabled, fm_running) {
+                Ok(r) => r,
+                Err(err) => {
+                    report_rust_error(&format!("mod.toggle:{mod_id}"), &err, None);
+                    return Err(err);
+                }
+            };
+            let boot = build_bootstrap_response_for_state(state.clone());
+            Ok((res, state, boot))
+        },
+    )
+    .await
+    .map_err(|e| format!("Mod durumu değiştirilemedi: {e}"))??;
+    {
+        let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state = next_state;
+    }
     Ok((res, boot))
 }
 
 #[tauri::command]
-pub fn toggle_mod_fm_target_cmd(
+pub async fn toggle_mod_fm_target_cmd(
     ctx: State<'_, Mutex<AppContext>>,
     mod_id: String,
     target_id: String,
     enabled: bool,
 ) -> Result<(Option<String>, BootstrapResponse), String> {
     validate_mod_id(&mod_id)?;
-    let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
-    let fm_running = is_fm_running();
-    let (_, auto_disabled) = crate::installer::toggle_mod_fm_target_inner(
-        &mut guard.state,
-        &mod_id,
-        &target_id,
-        enabled,
-        fm_running,
-    )?;
-    Ok((auto_disabled, build_bootstrap_response(&guard)))
+    let mut state = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.clone()
+    };
+    let (auto_disabled, next_state, boot) = tokio::task::spawn_blocking(
+        move || -> Result<(Option<String>, LauncherState, BootstrapResponse), String> {
+            let fm_running = is_fm_running();
+            let (_, auto_disabled) = crate::installer::toggle_mod_fm_target_inner(
+                &mut state,
+                &mod_id,
+                &target_id,
+                enabled,
+                fm_running,
+            )?;
+            let boot = build_bootstrap_response_for_state(state.clone());
+            Ok((auto_disabled, state, boot))
+        },
+    )
+    .await
+    .map_err(|e| format!("Çoklu FM hedefi güncellenemedi: {e}"))??;
+    {
+        let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state = next_state;
+    }
+    Ok((auto_disabled, boot))
 }
 
 #[tauri::command]
-pub fn sync_all_graphics_to_target_cmd(
+pub async fn sync_all_graphics_to_target_cmd(
     ctx: State<'_, Mutex<AppContext>>,
     target_id: String,
 ) -> Result<(usize, BootstrapResponse), String> {
-    let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
-    let fm_running = is_fm_running();
-    let count = crate::installer::sync_all_graphics_to_target_inner(
-        &mut guard.state,
-        &target_id,
-        fm_running,
-    )?;
-    Ok((count, build_bootstrap_response(&guard)))
+    let mut state = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.clone()
+    };
+    let (count, next_state, boot) = tokio::task::spawn_blocking(
+        move || -> Result<(usize, LauncherState, BootstrapResponse), String> {
+            let fm_running = is_fm_running();
+            let count = crate::installer::sync_all_graphics_to_target_inner(
+                &mut state,
+                &target_id,
+                fm_running,
+            )?;
+            let boot = build_bootstrap_response_for_state(state.clone());
+            Ok((count, state, boot))
+        },
+    )
+    .await
+    .map_err(|e| format!("Çoklu FM grafik paylaşımı başarısız: {e}"))??;
+    {
+        let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state = next_state;
+    }
+    Ok((count, boot))
 }
 
 #[tauri::command]
-pub fn add_custom_fm_target_cmd(
+pub async fn add_custom_fm_target_cmd(
     ctx: State<'_, Mutex<AppContext>>,
     label: String,
     docs_dir: String,
 ) -> Result<BootstrapResponse, String> {
-    let trimmed_label = label.trim();
-    let trimmed_dir = docs_dir.trim();
+    let trimmed_label = label.trim().to_string();
+    let trimmed_dir = docs_dir.trim().to_string();
     if trimmed_label.is_empty() || trimmed_dir.is_empty() {
         return Err("Hedef adı ve klasör yolu zorunludur.".into());
     }
-    let p = PathBuf::from(trimmed_dir);
+    let p = PathBuf::from(&trimmed_dir);
     if !p.is_dir() {
         return Err("Seçilen FM kullanıcı veri klasörü bulunamadı.".into());
     }
-    let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
-    let id = format!(
-        "custom-{}",
-        trimmed_label
-            .to_ascii_lowercase()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect::<String>()
-            .trim_matches('-')
-    );
-    if guard
-        .state
-        .fm_targets
-        .iter()
-        .any(|t| t.docs_dir.eq_ignore_ascii_case(trimmed_dir) || t.id == id)
-    {
-        return Err("Bu FM klasörü zaten hedefler listesinde mevcut.".into());
-    }
-    guard.state.fm_targets.push(crate::state::FmTarget {
-        id,
-        label: trimmed_label.chars().take(24).collect(),
-        docs_dir: trimmed_dir.to_string(),
-        detected: true,
-    });
-    guard.state.save()?;
-    Ok(build_bootstrap_response(&guard))
+    let state_snapshot = {
+        let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        let id = format!(
+            "custom-{}",
+            trimmed_label
+                .to_ascii_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                .collect::<String>()
+                .trim_matches('-')
+        );
+        if guard
+            .state
+            .fm_targets
+            .iter()
+            .any(|t| t.docs_dir.eq_ignore_ascii_case(&trimmed_dir) || t.id == id)
+        {
+            return Err("Bu FM klasörü zaten hedefler listesinde mevcut.".into());
+        }
+        guard.state.fm_targets.push(crate::state::FmTarget {
+            id,
+            label: trimmed_label.chars().take(24).collect(),
+            docs_dir: trimmed_dir,
+            detected: true,
+        });
+        guard.state.save()?;
+        guard.state.clone()
+    };
+    build_bootstrap_response_async(state_snapshot).await
 }
 
 #[tauri::command]
-pub fn uninstall_mod(
+pub async fn uninstall_mod(
     ctx: State<'_, Mutex<AppContext>>,
     mod_id: String,
 ) -> Result<BootstrapResponse, String> {
     validate_mod_id(&mod_id)?;
-    if is_fm_running() {
-        return Err("Oyun açıkken mod kaldırılamaz. Lütfen önce Football Manager'ı kapatın.".into());
-    }
-    let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
-    crate::installer::unmount_secondary_fm_targets_for_mod(&guard.state, &mod_id);
-    for prof in &mut guard.state.profiles {
-        prof.enabled_mods.retain(|x| x != &mod_id);
-    }
-    guard.state.pending_queue.retain(|q| q.mod_id != mod_id);
-    sync_active_profile(&mut guard.state, &format!("uninstall {mod_id}"))?;
-
-    let packages_base = PathBuf::from(&guard.state.library_dir).join("packages");
-    if let Some(pos) = guard.state.installed_mods.iter().position(|m| m.id == mod_id) {
-        let removed = guard.state.installed_mods.remove(pos);
-        for v in removed.versions {
-            let p = PathBuf::from(&v.package_dir);
-            if p.exists() && p.starts_with(&packages_base) {
-                let _ = fs::remove_dir_all(p);
+    let mut state = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.clone()
+    };
+    let (next_state, boot) = tokio::task::spawn_blocking(
+        move || -> Result<(LauncherState, BootstrapResponse), String> {
+            if is_fm_running() {
+                return Err(
+                    "Oyun açıkken mod kaldırılamaz. Lütfen önce Football Manager'ı kapatın.".into(),
+                );
             }
-        }
-        let mod_root = packages_base.join(&mod_id);
-        if mod_root.exists() && mod_root.starts_with(&packages_base) {
-            let _ = fs::remove_dir_all(mod_root);
-        }
+            crate::installer::unmount_secondary_fm_targets_for_mod(&state, &mod_id);
+            for prof in &mut state.profiles {
+                prof.enabled_mods.retain(|x| x != &mod_id);
+            }
+            state.pending_queue.retain(|q| q.mod_id != mod_id);
+            sync_active_profile(&mut state, &format!("uninstall {mod_id}"))?;
+
+            let packages_base = PathBuf::from(&state.library_dir).join("packages");
+            if let Some(pos) = state.installed_mods.iter().position(|m| m.id == mod_id) {
+                let removed = state.installed_mods.remove(pos);
+                for v in removed.versions {
+                    let p = PathBuf::from(&v.package_dir);
+                    if p.exists() && p.starts_with(&packages_base) {
+                        let _ = fs::remove_dir_all(p);
+                    }
+                }
+                let mod_root = packages_base.join(&mod_id);
+                if mod_root.exists() && mod_root.starts_with(&packages_base) {
+                    let _ = fs::remove_dir_all(mod_root);
+                }
+            }
+            state.save()?;
+            report_usage_event(
+                &state.settings.api_base_url,
+                &state.install_id,
+                "mod_uninstall",
+                serde_json::json!({ "modId": mod_id }),
+            );
+            let boot = build_bootstrap_response_for_state(state.clone());
+            Ok((state, boot))
+        },
+    )
+    .await
+    .map_err(|e| format!("Mod kaldırılamadı: {e}"))??;
+    {
+        let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state = next_state;
     }
-    guard.state.save()?;
-    report_usage_event(
-        &guard.state.settings.api_base_url,
-        &guard.state.install_id,
-        "mod_uninstall",
-        serde_json::json!({ "modId": mod_id }),
-    );
-    Ok(build_bootstrap_response(&guard))
+    Ok(boot)
 }
 
 pub fn switch_mod_version_inner(
@@ -905,16 +1011,30 @@ pub fn rollback_snapshot_cmd(
 }
 
 #[tauri::command]
-pub fn flush_pending_queue(
+pub async fn flush_pending_queue(
     ctx: State<'_, Mutex<AppContext>>,
 ) -> Result<(SyncResult, BootstrapResponse), String> {
-    if is_fm_running() {
-        return Err("Football Manager hala açık. Önce oyunu kapatın.".into());
+    let mut state = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.clone()
+    };
+    let (sync, next_state, boot) = tokio::task::spawn_blocking(
+        move || -> Result<(SyncResult, LauncherState, BootstrapResponse), String> {
+            if is_fm_running() {
+                return Err("Football Manager hala açık. Önce oyunu kapatın.".into());
+            }
+            state.pending_queue.clear();
+            let sync = sync_active_profile(&mut state, "flush pending queue")?;
+            let boot = build_bootstrap_response_for_state(state.clone());
+            Ok((sync, state, boot))
+        },
+    )
+    .await
+    .map_err(|e| format!("Bekleyen kuyruk uygulanamadı: {e}"))??;
+    {
+        let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state = next_state;
     }
-    let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
-    guard.state.pending_queue.clear();
-    let sync = sync_active_profile(&mut guard.state, "flush pending queue")?;
-    let boot = build_bootstrap_response(&guard);
     Ok((sync, boot))
 }
 
@@ -1204,18 +1324,21 @@ pub fn launch_game_cmd(
 }
 
 #[tauri::command]
-pub fn set_active_launch_game_cmd(
+pub async fn set_active_launch_game_cmd(
     ctx: State<'_, Mutex<AppContext>>,
     target_id: String,
 ) -> Result<BootstrapResponse, String> {
     let cleaned = target_id.trim().to_ascii_lowercase();
-    if !matches!(cleaned.as_str(), "fm27" | "fm24" | "fm23" | "fm22") {
+    if !matches!(cleaned.as_str(), "fm27" | "fm26" | "fm24" | "fm23" | "fm22") {
         return Err("Geçersiz FM sürümü seçimi.".into());
     }
-    let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
-    guard.state.active_launch_game_id = Some(cleaned);
-    guard.state.save()?;
-    Ok(build_bootstrap_response(&guard))
+    let state_snapshot = {
+        let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.active_launch_game_id = Some(cleaned);
+        guard.state.save()?;
+        guard.state.clone()
+    };
+    build_bootstrap_response_async(state_snapshot).await
 }
 
 #[tauri::command]
@@ -1227,6 +1350,56 @@ pub async fn backup_saves_cmd(ctx: State<'_, Mutex<AppContext>>) -> Result<SaveB
     tokio::task::spawn_blocking(move || backup_fm_saves(&library_dir))
         .await
         .map_err(|e| format!("Save yedekleme görevi başarısız: {e}"))?
+}
+
+#[tauri::command]
+pub fn list_auto_save_backups_cmd(
+    ctx: State<'_, Mutex<AppContext>>,
+) -> Result<Vec<crate::installer::AutoSaveBackupEntry>, String> {
+    let library_dir = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.library_dir.clone()
+    };
+    Ok(crate::installer::list_auto_save_backups(Path::new(&library_dir)))
+}
+
+#[tauri::command]
+pub async fn trigger_auto_save_backup_cmd(
+    ctx: State<'_, Mutex<AppContext>>,
+) -> Result<Option<crate::installer::AutoSaveBackupEntry>, String> {
+    let (library_dir, enabled) = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        (
+            guard.state.library_dir.clone(),
+            guard.state.settings.auto_save_backup_enabled,
+        )
+    };
+    if !enabled {
+        return Ok(None);
+    }
+    tokio::task::spawn_blocking(move || crate::installer::trigger_fm27_auto_save_backup(&library_dir))
+        .await
+        .map_err(|e| format!("Otomatik save yedekleme görevi başarısız: {e}"))?
+}
+
+#[tauri::command]
+pub async fn restore_auto_save_backup_cmd(
+    ctx: State<'_, Mutex<AppContext>>,
+    backup_id: String,
+) -> Result<String, String> {
+    let library_dir = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.library_dir.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        crate::installer::restore_auto_save_backup(
+            Path::new(&library_dir),
+            &backup_id,
+            crate::game_detect::is_fm_running(),
+        )
+    })
+    .await
+    .map_err(|e| format!("Save geri yükleme görevi başarısız: {e}"))?
 }
 
 #[tauri::command]
@@ -1427,9 +1600,11 @@ pub fn save_settings_cmd(
 ) -> Result<BootstrapResponse, String> {
     settings.api_base_url = validate_https_url(&settings.api_base_url, true)?;
     settings.download_limit_mbps = settings.download_limit_mbps.min(10_000);
-    if settings.language != "en" {
-        settings.language = "tr".into();
-    }
+    let norm_lang = settings.language.trim().to_ascii_lowercase();
+    settings.language = match norm_lang.as_str() {
+        "tr" | "en" | "ar" | "pt" | "es" | "fr" | "de" | "id" | "it" | "pl" | "ja" => norm_lang,
+        _ => "tr".into(),
+    };
     settings.theme = "dark".into();
     let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
     guard.state.settings = settings;
@@ -1898,6 +2073,15 @@ mod tests {
         let lib = tmp.path().join("Lib");
         let mut st = LauncherState::new_default(&missing_game, &lib);
         assert_eq!(st.active_profile_id, "default-superlig");
+        // Seed a non-$docs (game-dir) active link so sync_active_profile requires FM27 game_dir
+        st.active_links.push(crate::state::DeployedLink {
+            mod_id: "fmredux.test-bepinex".into(),
+            version: "1.0.0".into(),
+            target_rel: "BepInEx/plugins/Test/test.dll".into(),
+            source_abs: "unused".into(),
+            method: crate::state::LinkMethod::Hardlink,
+            backed_up_original: false,
+        });
 
         // Switch should fail cleanly because game dir is missing, AND revert active_profile_id
         assert!(switch_profile_inner(&mut st, "vanilla", false).is_err());

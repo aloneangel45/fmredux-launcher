@@ -240,7 +240,7 @@ pub fn build_activity_payload(
     session_start_unix: u64,
     nonce: u64,
 ) -> serde_json::Value {
-    let en = ctx.language.eq_ignore_ascii_case("en");
+    let en = !ctx.language.eq_ignore_ascii_case("tr");
 
     let (details, state_text) = if fm_running {
         let default_details = match career_name {

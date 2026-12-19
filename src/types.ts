@@ -1,3 +1,16 @@
+export type LanguageCode =
+  | "tr"
+  | "en"
+  | "ar"
+  | "pt"
+  | "es"
+  | "fr"
+  | "de"
+  | "id"
+  | "it"
+  | "pl"
+  | "ja";
+
 export type TrustLevel = "verified" | "community" | "localUnsigned";
 export type LinkMethod = "hardlink" | "symlink" | "copyFallback";
 export type NavTab = "store" | "library" | "community" | "profiles" | "downloads" | "settings";
@@ -148,7 +161,7 @@ export interface PendingAction {
 }
 
 export interface LauncherSettings {
-  language: "tr" | "en";
+  language: LanguageCode | string;
   theme: "dark" | "light" | "system";
   downloadLimitMbps: number;
   telemetryEnabled: boolean;
@@ -158,6 +171,7 @@ export interface LauncherSettings {
   hideBepinexConsole?: boolean;
   discordRpcEnabled?: boolean;
   betaChannelEnabled?: boolean;
+  autoSaveBackupEnabled?: boolean;
   lastSeenVersion?: string | null;
 }
 
@@ -391,6 +405,17 @@ export interface SaveBackupResult {
   zipPath: string;
   backupDir: string;
   sizeBytes: number;
+}
+
+export interface AutoSaveBackupEntry {
+  id: string;
+  fileName: string;
+  careerName: string;
+  createdAt: string;
+  sizeBytes: number;
+  sourceMtimeSecs: number;
+  originalDir: string;
+  backupPath: string;
 }
 
 export interface CreatorApplicationInput {

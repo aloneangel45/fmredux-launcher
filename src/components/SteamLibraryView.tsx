@@ -38,13 +38,14 @@ import type {
   ExternalModItem,
   ExternalModKind,
   InstalledMod,
+  LanguageCode,
   UpdateReport,
 } from "../types";
 import type { Translation } from "../i18n/tr";
 
 interface SteamLibraryViewProps {
   t: Translation;
-  lang: "tr" | "en";
+  lang: LanguageCode;
   boot: BootstrapResponse;
   catalog: CatalogItem[];
   updates: UpdateReport | null;
@@ -141,10 +142,12 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
   const playButtonLabel = (() => {
     if (boot.fmRunning) return t.running;
     const id = activeLaunchGame?.id ?? "fm27";
-    if (lang === "en") {
-      return `LAUNCH ${(activeLaunchGame?.label ?? "FM27").toUpperCase()}`;
+    if (lang !== "tr") {
+      return t.extra.launchTargetGame(activeLaunchGame?.label ?? "FM27");
     }
     switch (id) {
+      case "fm26":
+        return "FM26'YI BAŞLAT";
       case "fm24":
         return "FM24'Ü BAŞLAT";
       case "fm23":
@@ -556,7 +559,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                     >
                       <span className="flex items-center gap-1.5">
                         {collapseCatalog ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                        {lang === "en" ? "READY TO INSTALL" : "KURULMAYA HAZIR"} ({readyCatalogEntries.length})
+                        {lang === "tr" ? "KURULMAYA HAZIR" : t.library.installable.toUpperCase()} ({readyCatalogEntries.length})
                       </span>
                     </button>
                     {!collapseCatalog && (
@@ -575,7 +578,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                     >
                       <span className="flex items-center gap-1.5">
                         {collapseComingSoon ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                        {lang === "en" ? "COMING SOON" : "YAKINDA ÇIKACAKLAR"} ({comingSoonEntries.length})
+                        {lang === "tr" ? "YAKINDA ÇIKACAKLAR" : t.store.comingSoon.toUpperCase()} ({comingSoonEntries.length})
                       </span>
                     </button>
                     {!collapseComingSoon && (
@@ -674,9 +677,9 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                         className="px-4 py-2 rounded-full text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-45"
                       >
                         <Gamepad2 className="w-3.5 h-3.5" />
-                        {lang === "en"
-                          ? `Link All Graphics to ${ft.label} (0 MB)`
-                          : `Tüm Grafikleri ${ft.label}'e Bağla (0 MB)`}
+                        {lang === "tr"
+                          ? `Tüm Grafikleri ${ft.label}'e Bağla (0 MB)`
+                          : `-> ${ft.label} (0 MB)`}
                       </button>
                     ))}
                 <button
@@ -982,11 +985,11 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                     </span>
                     {(selectedInstalled?.multiFmGraphics ?? selectedCatalog?.multiFmGraphics) ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-3 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/45 text-sky-200">
-                        {lang === "en" ? "FM27 + FM24/23/22" : "Çoklu FM Uyumlu"}
+                        {lang === "tr" ? "Çoklu FM Uyumlu" : "FM27 + FM26/24/23/22"}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-3 py-0.5 rounded-full bg-black/55 border border-white/15 text-slate-300">
-                        {lang === "en" ? "FM27 Only" : "Sadece FM27"}
+                        {t.extra.onlyFm27Label}
                       </span>
                     )}
                     {trust === "verified" ? (
@@ -1056,7 +1059,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                           <button
                             disabled={boot.fmRunning}
                             onClick={() => setLaunchMenuOpen((o) => !o)}
-                            title={lang === "en" ? "Select FM version to launch" : "Başlatılacak FM sürümünü seç"}
+                            title={t.extra.selectFmVersionTitle}
                             className="fmredux-launch-btn pl-2.5 pr-3.5 py-2.5 rounded-r-full border-l border-white/20 text-white disabled:opacity-50 cursor-pointer flex items-center"
                           >
                             <ChevronDown className="w-4 h-4" />
@@ -1064,7 +1067,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                           {launchMenuOpen && (
                             <div className="absolute left-0 top-full mt-2 w-56 rounded-2xl bg-[#111726]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 z-50">
                               <div className="px-3 py-1.5 font-label text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                                {lang === "en" ? "Detected FM Games" : "Algılanan FM Oyunları"}
+                                {t.extra.selectFmVersionTitle}
                               </div>
                               {launchableGames.map((g) => {
                                 const isSel = g.id === activeLaunchGame?.id;
@@ -1118,18 +1121,17 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                       <Download className="w-4 h-4 animate-bounce" />
                       {progress?.modId === selectedCatalog.id
                         ? progress.stage === "installing"
-                          ? `Kuruluyor %${progress.percent.toFixed(0)}`
-                          : `İndiriliyor %${progress.percent.toFixed(0)}`
+                          ? t.extra.installingPct(progress.percent.toFixed(0))
+                          : t.extra.downloadingPct(progress.percent.toFixed(0))
                         : t.library.installing}
                     </span>
                   ) : queuedIds.includes(selectedCatalog.id) ? (
                     <button
                       onClick={() => onRemoveQueued?.(selectedCatalog.id)}
-                      title={lang === "en" ? "Click to remove from queue" : "Sıradan çıkarmak için tıklayın"}
+                      title={t.extra.removeFromQueueTitle}
                       className="px-6 py-2.5 rounded-full bg-amber-500/15 hover:bg-red-500/20 border border-amber-400/40 hover:border-red-400/50 text-amber-300 hover:text-red-300 font-display font-extrabold text-sm tracking-wide flex items-center gap-2 transition cursor-pointer"
                     >
-                      #{queuedIds.indexOf(selectedCatalog.id) + 1}{" "}
-                      {lang === "en" ? "Queued ×" : "Sırada ×"}
+                      {t.extra.queuedTag(queuedIds.indexOf(selectedCatalog.id) + 1)}
                     </button>
                   ) : (
                     <button
@@ -1137,11 +1139,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                       className="fmredux-launch-btn px-6 py-2.5 rounded-full text-white font-display font-extrabold text-sm tracking-wide flex items-center gap-2 cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
-                      {busyId
-                        ? lang === "en"
-                          ? "+ Add to Queue"
-                          : "+ Sıraya Ekle"
-                        : t.library.installNow}
+                      {busyId ? `+ ${t.library.queued}` : t.library.installNow}
                     </button>
                   )
                 ) : null}
@@ -1187,7 +1185,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                     }`}
                   >
                     <Camera className="w-3.5 h-3.5" />
-                    {lang === "en" ? "Manager Photo" : "Menajer Fotoğrafı"}
+                    {t.extra.managerPhoto}
                   </button>
                 )}
                 {selectedActiveVer?.manifest.configFile && (
@@ -1223,6 +1221,19 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
               </div>
             </div>
 
+            {/* 2a. FM27-only notice when user runs in FM24/23/22/26 Graphics Mode without FM27 */}
+            {boot.state.gameDir.trim().length === 0 &&
+              !(selectedInstalled?.multiFmGraphics ?? selectedCatalog?.multiFmGraphics) && (
+                <div className="px-7 py-2.5 bg-amber-500/12 border-b border-amber-400/25 flex items-center gap-2.5 text-xs text-amber-200 font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
+                  <span>
+                    {lang === "tr"
+                      ? "Yalnızca FM27 gerektirir. FM26/24/23/22 kullanıcıları Yüz, Logo, 2D Forma ve Kupa paketlerini FM27 olmadan kurabilir."
+                      : "Requires FM27 only. FM26/24/23/22 players can install Face, Logo, 2D Kit, and Trophy packs without FM27."}
+                  </span>
+                </div>
+              )}
+
             {/* 2b. Multi-FM 0-Byte 1ms Shared Junction Toggle Strip */}
             {selectedInstalled &&
               selectedInstalled.multiFmGraphics &&
@@ -1231,7 +1242,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                 <div className="px-7 py-3 bg-[#0A101B]/80 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-label text-[10px] font-extrabold uppercase tracking-[0.16em] text-[var(--text-muted)] mr-1">
-                      {lang === "en" ? "ACTIVE IN GAMES:" : "OYUNLARDA AKTİF:"}
+                      {t.extra.activeInGames}
                     </span>
                     {(boot.state.fmTargets ?? []).map((ft) => {
                       const active =
@@ -1252,17 +1263,13 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                         >
                           {active
                             ? `✓ ${ft.label}`
-                            : lang === "en"
-                              ? `+ Enable in ${ft.label}`
-                              : `+ ${ft.label}'te Aktif Et`}
+                            : t.extra.enableInTarget(ft.label)}
                         </button>
                       );
                     })}
                   </div>
                   <span className="text-[11px] text-[var(--text-muted)]">
-                    {lang === "en"
-                      ? "0 MB extra space · 1ms instant share"
-                      : "0 MB ekstra alan · 1ms anında paylaşım"}
+                    {t.extra.zeroMbShareHint}
                   </span>
                 </div>
               )}
@@ -1295,7 +1302,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                   },
                   {
                     id: "manager",
-                    label: lang === "en" ? "Manager Profile" : "Menajer Profili",
+                    label: t.extra.managerProfile,
                     show: isBroadcastUi,
                   },
                 ] as const
@@ -1336,6 +1343,39 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                   </div>
                 )}
 
+              {(selectedInstalled?.id === "fmredux.real-name-fix" ||
+                selectedCatalog?.id === "fmredux.real-name-fix") &&
+                boot.state.gameDir.trim().length > 0 && (
+                  <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="font-bold text-white">
+                        {lang === "tr"
+                          ? "Real Name Fix — Doğrudan Kurulum & Kariyer Notu"
+                          : "Real Name Fix — Direct Patch & Save Note"}
+                      </div>
+                      <div className="text-[11px] text-sky-200/90 leading-relaxed">
+                        {lang === "tr"
+                          ? "BepInEx kurulu değilse sağdaki butonla doğrudan oyun dosyalarına tek tıkla uygulayabilirsin. Kulüp ve lig isimleri mevcut kariyerde de düzelir; Almanya/Japonya milli takımları yeni kariyerde tam oturur."
+                          : "If BepInEx is not installed, click the button to patch FM27 database files directly in one click. Club & league names update in existing saves; Germany/Japan national teams take full effect in new saves."}
+                      </div>
+                    </div>
+                    <button
+                      disabled={boot.fmRunning}
+                      onClick={async () => {
+                        try {
+                          const msg = await api.toggleRealNameFix(true);
+                          onToast(msg);
+                        } catch (e) {
+                          onToast(String(e));
+                        }
+                      }}
+                      className="px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-45 transition"
+                    >
+                      {t.settings.rnfInstall}
+                    </button>
+                  </div>
+                )}
+
               {boot.conflicts.length > 0 && (
                 <div className="p-4 rounded-2xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 flex items-center gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
@@ -1372,14 +1412,10 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                           </div>
                           <div className="min-w-0">
                             <div className="font-display font-bold text-sm text-white">
-                              {lang === "en"
-                                ? "Scoreboard Manager Photo & Profile"
-                                : "Skorbord Menajer Profili & Fotoğrafı"}
+                              {t.extra.scoreboardManagerTitle}
                             </div>
                             <div className="text-xs text-[var(--text-secondary)]">
-                              {lang === "en"
-                                ? "Upload your custom manager photo and name for match broadcast cards directly from here."
-                                : "Maç yayın kartları ve skorbordda görünecek menajer fotoğrafını ve adını doğrudan buradan ayarla."}
+                              {t.extra.scoreboardManagerDesc}
                             </div>
                           </div>
                         </div>
@@ -1387,7 +1423,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                           onClick={() => setSubTab("manager")}
                           className="fmredux-launch-btn px-4 py-2 rounded-full text-white text-xs font-display font-bold shrink-0 cursor-pointer"
                         >
-                          {lang === "en" ? "Configure Photo" : "Fotoğrafı Ayarla"}
+                          {t.extra.configurePhoto}
                         </button>
                       </section>
                     )}
@@ -1511,7 +1547,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                         >
                           <span className="flex items-center gap-2">
                             <Camera className="w-3.5 h-3.5 text-[var(--accent)]" />{" "}
-                            {lang === "en" ? "Manager Profile" : "Menajer Profili"}
+                            {t.extra.managerProfile}
                           </span>
                           <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                         </button>
@@ -1632,7 +1668,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                       (s) => s.name === sec.name
                     );
                     const secTitle =
-                      (lang === "en" ? schemaSec?.labelEn : schemaSec?.label) ??
+                      (lang !== "tr" ? schemaSec?.labelEn : schemaSec?.label) ??
                       t.library.cfgSectionLabels[sec.name] ??
                       sec.name;
                     return (
@@ -1651,7 +1687,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                               sf?.type === "slider" ||
                               (entry.settingType.toLowerCase() === "single" && !Number.isNaN(Number(val)));
                             const entryLabel =
-                              (lang === "en" ? sf?.labelEn : sf?.label) ??
+                              (lang !== "tr" ? sf?.labelEn : sf?.label) ??
                               t.library.cfgKeyLabels[entry.key] ??
                               entry.key;
 

@@ -11,10 +11,10 @@ import {
   User,
 } from "lucide-react";
 import { api } from "../lib/tauri";
-import type { ManagerPhotoState } from "../types";
+import type { LanguageCode, ManagerPhotoState } from "../types";
 
 interface ManagerPhotoCardProps {
-  lang: "tr" | "en";
+  lang: LanguageCode;
   gameDir: string;
   onToast: (msg: string) => void;
 }
@@ -24,7 +24,7 @@ export const ManagerPhotoCard: React.FC<ManagerPhotoCardProps> = ({
   gameDir,
   onToast,
 }) => {
-  const isEn = lang === "en";
+  const isEn = lang !== "tr";
   const [state, setState] = useState<ManagerPhotoState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);

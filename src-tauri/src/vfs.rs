@@ -375,8 +375,38 @@ pub fn sync_active_profile(state: &mut LauncherState, reason: &str) -> Result<Sy
     let game_dir = PathBuf::from(&state.game_dir);
     let lib_dir = PathBuf::from(&state.library_dir);
     let docs_dir = state.effective_fm_docs_dir();
-    if state.game_dir.trim().is_empty() || !game_dir.exists() {
-        return Err("Oyun klasörü bulunamadı. Lütfen Ayarlar'dan FM27 klasörünü seçin.".into());
+
+    let enabled_ids: Vec<String> = state
+        .active_profile()
+        .map(|p| p.enabled_mods.clone())
+        .unwrap_or_default();
+
+    let has_non_docs_active_link = state
+        .active_links
+        .iter()
+        .any(|l| !l.target_rel.to_ascii_lowercase().starts_with("$docs/"));
+
+    let mut has_non_docs_mapping = false;
+    for mod_id in &enabled_ids {
+        if let Some(m) = state.installed_mods.iter().find(|x| &x.id == mod_id) {
+            if let Ok(mappings) = compute_mod_file_mappings(m) {
+                if mappings
+                    .iter()
+                    .any(|(_, rel, _)| !rel.to_ascii_lowercase().starts_with("$docs/"))
+                {
+                    has_non_docs_mapping = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    let needs_game_dir = has_non_docs_active_link || has_non_docs_mapping;
+    if needs_game_dir && (state.game_dir.trim().is_empty() || !game_dir.exists()) {
+        return Err(
+            "Bu mod yalnızca Football Manager 27 (FM27) gerektirir. Lütfen Ayarlar'dan FM27 oyun klasörünü seçin."
+                .into(),
+        );
     }
 
     let snap_id = take_snapshot(state, reason);
@@ -387,10 +417,6 @@ pub fn sync_active_profile(state: &mut LauncherState, reason: &str) -> Result<Sy
     let removed_count = cleanup_deployed_links(state, &old_links, &game_dir, &docs_dir, &lib_dir);
 
     // 2. Deploy all enabled mods in active profile order
-    let enabled_ids: Vec<String> = state
-        .active_profile()
-        .map(|p| p.enabled_mods.clone())
-        .unwrap_or_default();
     let conflicts = detect_conflicts(state);
 
     let mut deployed_count = 0usize;

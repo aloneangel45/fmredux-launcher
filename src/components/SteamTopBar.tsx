@@ -18,12 +18,13 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/tauri";
-import type { AuthUser, BepInExStatus, NavTab, UpdateReport } from "../types";
+import type { AuthUser, BepInExStatus, LanguageCode, NavTab, UpdateReport } from "../types";
 import type { Translation } from "../i18n/tr";
+import { LanguageDropdown } from "./LanguageDropdown";
 
 interface SteamTopBarProps {
   t: Translation;
-  lang: "tr" | "en";
+  lang: LanguageCode;
   activeTab: NavTab;
   canGoBack: boolean;
   canGoForward: boolean;
@@ -37,7 +38,7 @@ interface SteamTopBarProps {
   offlineCached: boolean;
   onRefreshAuth: () => void;
   onLogout: () => void;
-  onToggleLang: () => void;
+  onSelectLang: (next: LanguageCode) => void;
   onOpenDiagnostics: () => void;
   onOpenBugReport: () => void;
   onOpenWhatsNew: () => void;
@@ -67,7 +68,7 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
   offlineCached,
   onRefreshAuth,
   onLogout,
-  onToggleLang,
+  onSelectLang,
   onOpenDiagnostics,
   onOpenBugReport,
   onOpenWhatsNew,
@@ -439,12 +440,11 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
           <Settings className="w-3.5 h-3.5" />
         </button>
 
-        <button
-          onClick={onToggleLang}
-          className="px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-[10px] font-label font-extrabold uppercase tracking-wider text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
-        >
-          {lang.toUpperCase()}
-        </button>
+        <LanguageDropdown
+          lang={lang}
+          onSelectLang={onSelectLang}
+          title={t.extra.chooseLanguageLabel}
+        />
 
         <div className="w-px h-4 bg-[var(--border-subtle)] mx-1" />
 

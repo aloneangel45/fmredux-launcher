@@ -518,6 +518,41 @@ export const tr = {
     gameDirUpdated: "FM27 oyun klasörü güncellendi.",
     updatesChecked: "Güncellemeler denetlendi.",
   },
+  extra: {
+    requiredUpdateBadge: "ZORUNLU GÜNCELLEME",
+    outdatedDesc: (v: string) =>
+      `Mevcut sürümün (v${v}) eski. FMRedux Launcher'ı sorunsuz kullanmaya devam etmek için tek tıkla güncelle.`,
+    downloadingUpdate: "Güncelleme indiriliyor...",
+    bepBusyModDownloading: "Aktif bir mod indirmesi devam ediyor; bitince BepInEx kurulumunu başlatın.",
+    removedFromQueue: "İndirme sırasından çıkarıldı.",
+    alreadyQueued: (name: string) => `${name} zaten indiriliyor veya sırada.`,
+    addedToQueue: (pos: number, name: string) => `Sıraya eklendi (#${pos}): ${name}`,
+    conflictAutoDisabled: (mod: string) => `Çakışma önlendi: ${mod} otomatik olarak pasife alındı.`,
+    linkedToTarget: (label: string) => `${label}'e anında bağlandı (0 MB ekstra alan)!`,
+    unlinkedFromTarget: (label: string) => `${label} bağlantısı kaldırıldı (FM27 korundu).`,
+    linkedWithConflict: (label: string, mod: string) =>
+      `${label}'e bağlandı · Çakışma önlendi: ${mod} otomatik pasife alındı.`,
+    syncedGraphicsCount: (n: number, label: string) =>
+      `${n} grafik paketi ${label}'e anında bağlandı (0 MB ekstra alan)!`,
+    allGraphicsAlreadyLinked: (label: string) => `Tüm grafik paketleri zaten ${label}'e bağlı.`,
+    activeInGames: "OYUNLARDA AKTİF:",
+    enableInTarget: (label: string) => `+ ${label}'te Aktif Et`,
+    zeroMbShareHint: "0 MB ekstra alan · 1ms anında paylaşım",
+    onlyFm27Label: "Sadece FM27",
+    managerProfile: "Menajer Profili",
+    managerPhoto: "Menajer Fotoğrafı",
+    scoreboardManagerTitle: "Skorbord Menajer Profili & Fotoğrafı",
+    scoreboardManagerDesc:
+      "Maç yayın kartları ve skorbordda görünecek menajer fotoğrafını ve adını doğrudan buradan ayarla.",
+    configurePhoto: "Fotoğrafı Ayarla",
+    launchTargetGame: (label: string) => `${label} Başlat`,
+    selectFmVersionTitle: "Başlatılacak FM sürümünü seç",
+    queuedTag: (pos: number) => `#${pos} Sırada ×`,
+    removeFromQueueTitle: "Sıradan çıkarmak için tıklayın",
+    installingPct: (pct: string) => `Kuruluyor %${pct}`,
+    downloadingPct: (pct: string) => `İndiriliyor %${pct}`,
+    chooseLanguageLabel: "Dil Seç",
+  },
 };
 
 export type Translation = typeof tr;

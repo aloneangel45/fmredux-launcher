@@ -149,6 +149,8 @@ pub struct LauncherSettings {
     pub discord_rpc_enabled: bool,
     #[serde(default = "default_true")]
     pub beta_channel_enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_save_backup_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen_version: Option<String>,
 }
@@ -166,6 +168,7 @@ impl Default for LauncherSettings {
             hide_bepinex_console: true,
             discord_rpc_enabled: true,
             beta_channel_enabled: true,
+            auto_save_backup_enabled: true,
             last_seen_version: None,
         }
     }
@@ -245,7 +248,7 @@ impl LauncherState {
         let custom: Vec<FmTarget> = self
             .fm_targets
             .iter()
-            .filter(|t| !matches!(t.id.as_str(), "fm27" | "fm24" | "fm23" | "fm22"))
+            .filter(|t| !matches!(t.id.as_str(), "fm27" | "fm26" | "fm24" | "fm23" | "fm22"))
             .cloned()
             .collect();
         let mut merged = detected;
@@ -274,6 +277,15 @@ impl LauncherState {
             let trimmed = custom.trim();
             if !trimmed.is_empty() {
                 return PathBuf::from(trimmed);
+            }
+        }
+        if crate::game_detect::infer_fm_version(&self.game_dir) == "26" {
+            let fm27_dir = crate::game_detect::default_fm_user_data_dir("27");
+            let fm26_dir = crate::game_detect::default_fm_user_data_dir("26");
+            if let Some(d26) = fm26_dir {
+                if d26.is_dir() && !fm27_dir.as_ref().is_some_and(|d| d.is_dir()) {
+                    return d26;
+                }
             }
         }
         crate::game_detect::default_fm_user_data_dir("27")

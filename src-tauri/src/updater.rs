@@ -253,7 +253,7 @@ pub fn parse_launcher_update_json(
 
 pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
     let current = env!("CARGO_PKG_VERSION").to_string();
-    let lang = if state.settings.language == "en" { "en" } else { "tr" };
+    let lang = if state.settings.language.eq_ignore_ascii_case("tr") { "tr" } else { "en" };
     let mut launcher = LauncherUpdateInfo {
         current_version: current.clone(),
         latest_version: current.clone(),

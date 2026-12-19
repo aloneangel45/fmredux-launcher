@@ -30,7 +30,7 @@ import type {
   UpdateReport,
 } from "../types";
 
-export const APP_VERSION = "0.1.4";
+export const APP_VERSION = "0.1.5";
 
 export function isTauriEnv(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -709,6 +709,18 @@ export const api = {
     }
     return invoke<SaveBackupResult>("backup_saves_cmd");
   },
+  async listAutoSaveBackups(): Promise<import("../types").AutoSaveBackupEntry[]> {
+    if (!isTauriEnv()) return [];
+    return invoke<import("../types").AutoSaveBackupEntry[]>("list_auto_save_backups_cmd");
+  },
+  async triggerAutoSaveBackup(): Promise<import("../types").AutoSaveBackupEntry | null> {
+    if (!isTauriEnv()) return null;
+    return invoke<import("../types").AutoSaveBackupEntry | null>("trigger_auto_save_backup_cmd");
+  },
+  async restoreAutoSaveBackup(backupId: string): Promise<string> {
+    if (!isTauriEnv()) return "Kariyer yedeği geri yüklendi.";
+    return invoke<string>("restore_auto_save_backup_cmd", { backupId });
+  },
   async getAuthSession(): Promise<AuthSessionStatus> {
     if (!isTauriEnv()) {
       const params = new URLSearchParams(window.location.search);
@@ -752,7 +764,7 @@ export const api = {
     displayName: string,
     email: string,
     password: string,
-    locale: "tr" | "en"
+    locale: import("../types").LanguageCode | string
   ): Promise<AuthSessionStatus> {
     if (!isTauriEnv()) {
       sessionStorage.setItem("fmredux_preview_auth", "1");

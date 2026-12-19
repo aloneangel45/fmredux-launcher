@@ -2331,6 +2331,38 @@ pub fn sync_all_graphics_to_target_inner(
     Ok(linked)
 }
 
+fn auto_link_detected_secondary_targets_if_no_fm27(
+    state: &mut LauncherState,
+    mod_id: &str,
+    fm_running: bool,
+) {
+    if fm_running {
+        return;
+    }
+    let has_fm27 = !state.game_dir.trim().is_empty() && PathBuf::from(&state.game_dir).exists();
+    if has_fm27 {
+        return;
+    }
+    let is_multi_fm = state
+        .installed_mods
+        .iter()
+        .find(|m| m.id == mod_id)
+        .map(|m| m.multi_fm_graphics)
+        .unwrap_or(false);
+    if !is_multi_fm {
+        return;
+    }
+    let target_ids: Vec<String> = state
+        .fm_targets
+        .iter()
+        .filter(|t| t.id != "fm27" && t.detected && PathBuf::from(&t.docs_dir).is_dir())
+        .map(|t| t.id.clone())
+        .collect();
+    for tid in target_ids {
+        let _ = toggle_mod_fm_target_inner(state, mod_id, &tid, true, false);
+    }
+}
+
 pub fn install_from_source_with_fm_check(
     state: &mut LauncherState,
     source_path: &Path,
@@ -2420,7 +2452,9 @@ pub fn install_from_source_with_progress(
         }
         let mod_id = manifest.id.clone();
         let toggle_res = if auto_enable {
-            set_mod_enabled_with_fm_check(state, &mod_id, true, fm_running)?
+            let res = set_mod_enabled_with_fm_check(state, &mod_id, true, fm_running)?;
+            auto_link_detected_secondary_targets_if_no_fm27(state, &mod_id, fm_running);
+            res
         } else {
             state.save()?;
             ToggleResult {
@@ -2602,7 +2636,9 @@ pub fn install_from_source_with_progress(
 
     let mod_id = manifest.id.clone();
     let toggle_res = if auto_enable {
-        set_mod_enabled_with_fm_check(state, &mod_id, true, fm_running)?
+        let res = set_mod_enabled_with_fm_check(state, &mod_id, true, fm_running)?;
+        auto_link_detected_secondary_targets_if_no_fm27(state, &mod_id, fm_running);
+        res
     } else {
         state.save()?;
         ToggleResult {
@@ -3187,6 +3223,230 @@ pub fn backup_fm_saves(library_dir: &str) -> Result<SaveBackupResult, String> {
     backup_fm_saves_from_dirs(&dirs, library_dir)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoSaveBackupEntry {
+    pub id: String,
+    pub file_name: String,
+    pub career_name: String,
+    pub created_at: String,
+    pub size_bytes: u64,
+    pub source_mtime_secs: u64,
+    pub original_dir: String,
+    pub backup_path: String,
+}
+
+fn auto_backup_dir(library_dir: &Path) -> PathBuf {
+    library_dir.join("auto_save_backups")
+}
+
+/// Lists all saved Auto-Save Guardian career backups, newest first.
+pub fn list_auto_save_backups(library_dir: &Path) -> Vec<AutoSaveBackupEntry> {
+    let dir = auto_backup_dir(library_dir);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for ent in entries.flatten() {
+        let p = ent.path();
+        if p.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(raw) = fs::read_to_string(&p) {
+            if let Ok(meta) = serde_json::from_str::<AutoSaveBackupEntry>(&raw) {
+                if Path::new(&meta.backup_path).is_file() {
+                    out.push(meta);
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
+    out
+}
+
+/// Finds the most recently modified `.fm` save file across `save_dirs`, skips if unchanged
+/// since the latest backup, copies it safely into `FMReduxLibrary/auto_save_backups`,
+/// and rotates old backups to keep at most `max_keep` (default 5).
+pub fn auto_backup_latest_save(
+    library_dir: &Path,
+    save_dirs: &[PathBuf],
+    max_keep: usize,
+) -> Result<Option<AutoSaveBackupEntry>, String> {
+    let mut newest: Option<(PathBuf, u64, u64)> = None;
+    for dir in save_dirs {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for ent in entries.flatten() {
+            let p = ent.path();
+            if !p.is_file() {
+                continue;
+            }
+            let ext_ok = p
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.eq_ignore_ascii_case("fm"))
+                .unwrap_or(false);
+            if !ext_ok {
+                continue;
+            }
+            let Ok(meta) = ent.metadata() else {
+                continue;
+            };
+            let len = meta.len();
+            if len == 0 {
+                continue;
+            }
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if newest.as_ref().map(|(_, best_m, _)| mtime > *best_m).unwrap_or(true) {
+                newest = Some((p, mtime, len));
+            }
+        }
+    }
+
+    let Some((src_path, mtime_secs, size_bytes)) = newest else {
+        return Ok(None);
+    };
+
+    let file_name = src_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Geçersiz save dosya adı")?
+        .to_string();
+    let career_name = src_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Kariyer")
+        .to_string();
+    let original_dir = src_path
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let existing = list_auto_save_backups(library_dir);
+    if let Some(latest) = existing.first() {
+        if latest.file_name == file_name
+            && latest.size_bytes == size_bytes
+            && latest.source_mtime_secs == mtime_secs
+        {
+            return Ok(None);
+        }
+    }
+
+    let dst_dir = auto_backup_dir(library_dir);
+    fs::create_dir_all(&dst_dir)
+        .map_err(|e| format!("Otomatik yedek klasörü açılamadı: {e}"))?;
+
+    let now = Utc::now();
+    let id = format!(
+        "autosave-{}-{}",
+        now.format("%Y%m%d-%H%M%S-%3f"),
+        mtime_secs % 10_000
+    );
+    let safe_stem: String = career_name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(48)
+        .collect();
+    let backup_file = dst_dir.join(format!("{id}__{safe_stem}.fm"));
+    let meta_file = dst_dir.join(format!("{id}.meta.json"));
+
+    fs::copy(&src_path, &backup_file)
+        .map_err(|e| format!("Kariyer save kopyalanamadı: {e}"))?;
+
+    let entry = AutoSaveBackupEntry {
+        id: id.clone(),
+        file_name,
+        career_name,
+        created_at: now.to_rfc3339(),
+        size_bytes,
+        source_mtime_secs: mtime_secs,
+        original_dir,
+        backup_path: backup_file.to_string_lossy().to_string(),
+    };
+    let json = serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())?;
+    crate::security::atomic_write_bytes(&meta_file, json.as_bytes())?;
+
+    // Rotate older backups beyond max_keep
+    let keep = max_keep.max(1);
+    let all = list_auto_save_backups(library_dir);
+    for old in all.into_iter().skip(keep) {
+        let _ = fs::remove_file(&old.backup_path);
+        let _ = fs::remove_file(dst_dir.join(format!("{}.meta.json", old.id)));
+    }
+
+    Ok(Some(entry))
+}
+
+/// Restores a previously captured Auto-Save Guardian backup back into the FM save folder.
+/// Refuses to run while Football Manager is open; saves a safety `.before_restore.bak` first.
+pub fn restore_auto_save_backup(
+    library_dir: &Path,
+    backup_id: &str,
+    fm_running: bool,
+) -> Result<String, String> {
+    if fm_running {
+        return Err("Save geri yüklemek için lütfen önce Football Manager'ı kapatın.".into());
+    }
+    let clean_id = backup_id.trim();
+    if clean_id.is_empty()
+        || clean_id.contains("..")
+        || clean_id.contains('/')
+        || clean_id.contains('\\')
+    {
+        return Err("Geçersiz yedek kimliği.".into());
+    }
+    let all = list_auto_save_backups(library_dir);
+    let Some(entry) = all.into_iter().find(|e| e.id == clean_id) else {
+        return Err("Seçilen kariyer yedeği bulunamadı.".into());
+    };
+    let src = PathBuf::from(&entry.backup_path);
+    if !src.is_file() {
+        return Err("Yedek dosyası diskte bulunamadı.".into());
+    }
+    let dst_dir = PathBuf::from(&entry.original_dir);
+    fs::create_dir_all(&dst_dir)
+        .map_err(|e| format!("Hedef save klasörü açılamadı: {e}"))?;
+    let dst = dst_dir.join(&entry.file_name);
+    if dst.is_file() {
+        let safety = dst_dir.join(format!("{}.before_restore.bak", entry.file_name));
+        let _ = fs::copy(&dst, &safety);
+    }
+    // Atomic restore via sibling temp file + sync_all so a power cut mid-copy can never corrupt the live save.
+    let tmp_dst = dst_dir.join(format!(".{}.restore.tmp", entry.file_name));
+    {
+        let mut reader = File::open(&src).map_err(|e| format!("Yedek dosyası okunamadı: {e}"))?;
+        let mut writer = File::create(&tmp_dst)
+            .map_err(|e| format!("Geçici geri yükleme dosyası açılamadı: {e}"))?;
+        std::io::copy(&mut reader, &mut writer)
+            .map_err(|e| format!("Kariyer save kopyalanamadı: {e}"))?;
+        writer
+            .sync_all()
+            .map_err(|e| format!("Disk senkronizasyonu başarısız: {e}"))?;
+    }
+    if let Err(e) = fs::rename(&tmp_dst, &dst) {
+        let _ = fs::remove_file(&tmp_dst);
+        return Err(format!("Kariyer save geri yüklenemedi: {e}"));
+    }
+    Ok(format!(
+        "{} başarıyla geri yüklendi ({})",
+        entry.career_name, entry.file_name
+    ))
+}
+
+pub fn trigger_fm27_auto_save_backup(library_dir: &str) -> Result<Option<AutoSaveBackupEntry>, String> {
+    let dirs = crate::game_detect::find_fm_save_dirs("27");
+    if dirs.is_empty() {
+        return Ok(None);
+    }
+    auto_backup_latest_save(Path::new(library_dir), &dirs, 5)
+}
+
 /// Steam-style clean uninstall: unmounts all FMRedux VFS links/junctions across FM27
 /// and secondary FM targets (restoring any backed-up stock files), then removes `library_dir`
 /// if and only if it is a verified FMRedux library folder (never a drive root or home folder).
@@ -3735,5 +3995,146 @@ mod tests {
         assert!(!deployed_file.exists(), "FMRedux mod file must be unmounted");
         assert!(user_other_file.is_file(), "User's own non-FMRedux mod must stay untouched");
         assert!(!lib_dir.exists(), "FMReduxLibrary must be removed cleanly");
+    }
+
+    #[test]
+    fn auto_save_backup_dedupes_rotates_to_5_and_restores_safely() {
+        let tmp = tempdir().unwrap();
+        let save_dir = tmp.path().join("games");
+        let lib_dir = tmp.path().join("FMReduxLibrary");
+        fs::create_dir_all(&save_dir).unwrap();
+        fs::create_dir_all(&lib_dir).unwrap();
+
+        let save_file = save_dir.join("Fenerbahce_2028.fm");
+        fs::write(&save_file, b"VALID_CAREER_V1").unwrap();
+
+        // 1) First backup succeeds
+        let b1 = auto_backup_latest_save(&lib_dir, &[save_dir.clone()], 5)
+            .unwrap()
+            .expect("first backup should be created");
+        assert_eq!(b1.career_name, "Fenerbahce_2028");
+
+        // 2) Unchanged file is deduped (returns None)
+        let dup = auto_backup_latest_save(&lib_dir, &[save_dir.clone()], 5).unwrap();
+        assert!(dup.is_none(), "unchanged save must not create duplicate backup");
+
+        // 3) 6 distinct save updates -> rotation keeps at most 5
+        for i in 2..=7 {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            fs::write(&save_file, format!("VALID_CAREER_V{i}_PAYLOAD_{}", "x".repeat(i * 10))).unwrap();
+            let b = auto_backup_latest_save(&lib_dir, &[save_dir.clone()], 5).unwrap();
+            assert!(b.is_some());
+        }
+        let all = list_auto_save_backups(&lib_dir);
+        assert_eq!(all.len(), 5, "rotation must keep only latest 5 backups");
+
+        // 4) Corrupt live save, verify restore blocks when FM is running, then restores cleanly when closed
+        fs::write(&save_file, b"CORRUPTED_ZERO").unwrap();
+        assert!(restore_auto_save_backup(&lib_dir, &all[0].id, true).is_err());
+
+        let msg = restore_auto_save_backup(&lib_dir, &all[0].id, false).unwrap();
+        assert!(msg.contains("Fenerbahce_2028"));
+        let restored = fs::read_to_string(&save_file).unwrap();
+        assert!(restored.starts_with("VALID_CAREER_V7"));
+        assert!(save_dir.join("Fenerbahce_2028.fm.before_restore.bak").is_file());
+    }
+
+    #[test]
+    fn graphics_pack_installs_and_auto_links_fm24_without_fm27_game_dir() {
+        let tmp = tempdir().unwrap();
+        let lib_dir = tmp.path().join("FMReduxLibrary");
+        let docs27 = tmp.path().join("DocsFM27");
+        let docs24 = tmp.path().join("DocsFM24");
+        fs::create_dir_all(&docs24).unwrap();
+
+        let mut st = LauncherState::new_default(Path::new(""), &lib_dir);
+        st.game_dir.clear();
+        st.user_docs_dir = Some(docs27.to_string_lossy().to_string());
+        st.fm_targets = vec![
+            crate::state::FmTarget {
+                id: "fm27".into(),
+                label: "FM27".into(),
+                docs_dir: docs27.to_string_lossy().to_string(),
+                detected: false,
+            },
+            crate::state::FmTarget {
+                id: "fm24".into(),
+                label: "FM24".into(),
+                docs_dir: docs24.to_string_lossy().to_string(),
+                detected: true,
+            },
+        ];
+
+        // 1) Graphics pack ($docs/ only) installs cleanly without FM27 and auto-links to FM24!
+        let src_gfx = tmp.path().join("src_trophies");
+        fs::create_dir_all(src_gfx.join("content")).unwrap();
+        let cfg_path = src_gfx.join("content/config.xml");
+        fs::write(&cfg_path, b"<record/>").unwrap();
+        let cfg_sha = sha256_file(&cfg_path).unwrap();
+        fs::write(
+            src_gfx.join("fmredux.json"),
+            format!(
+                r#"{{
+              "schema": 1,
+              "id": "fmredux.world-trophy-pack",
+              "name": "World Trophy Pack",
+              "version": "1.0.0",
+              "author": "FMRedux",
+              "category": "logopack",
+              "game": {{ "fm": "27" }},
+              "install": [{{ "from": "content", "to": "$docs/graphics/trophies/FMRedux_Trophy_Pack" }}],
+              "license": "Proprietary",
+              "access": "public",
+              "executesCode": false,
+              "files": [{{ "path": "content/config.xml", "sha256": "{cfg_sha}", "size": 9 }}]
+            }}"#
+            ),
+        )
+        .unwrap();
+
+        let (installed, _toggle) = install_from_source_with_fm_check(&mut st, &src_gfx, true, false)
+            .expect("graphics pack must install without FM27 game_dir");
+        assert!(installed.multi_fm_graphics);
+        assert!(
+            installed.enabled_targets.iter().any(|t| t == "fm24"),
+            "FM24 target must be auto-enabled when FM27 is absent"
+        );
+        assert!(
+            docs24
+                .join("graphics/trophies/FMRedux_Trophy_Pack/config.xml")
+                .is_file(),
+            "FM24 graphics junction must expose config.xml"
+        );
+
+        // 2) FM27-only BepInEx mod must still reject when game_dir is empty
+        let src_bep = tmp.path().join("src_spiker");
+        fs::create_dir_all(src_bep.join("payload")).unwrap();
+        let dll_path = src_bep.join("payload/test.dll");
+        fs::write(&dll_path, b"DLL").unwrap();
+        let dll_sha = sha256_file(&dll_path).unwrap();
+        fs::write(
+            src_bep.join("fmredux.json"),
+            format!(
+                r#"{{
+              "schema": 1,
+              "id": "fmredux.test-bepinex",
+              "name": "Test BepInEx Mod",
+              "version": "1.0.0",
+              "author": "FMRedux",
+              "category": "plugin",
+              "game": {{ "fm": "27" }},
+              "install": [{{ "from": "payload/test.dll", "to": "BepInEx/plugins/Test/test.dll" }}],
+              "license": "Proprietary",
+              "access": "public",
+              "executesCode": true,
+              "files": [{{ "path": "payload/test.dll", "sha256": "{dll_sha}", "size": 3 }}]
+            }}"#
+            ),
+        )
+        .unwrap();
+
+        let err = install_from_source_with_fm_check(&mut st, &src_bep, true, false)
+            .expect_err("BepInEx mod must require FM27 game_dir");
+        assert!(err.contains("FM27"), "error should mention FM27: {err}");
     }
 }

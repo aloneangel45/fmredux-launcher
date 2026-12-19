@@ -52,7 +52,7 @@ pub fn normalize_fm_game_id(ver: &str, app_id: Option<&str>) -> Option<(&'static
     }
     match ver.trim() {
         "27" | "2027" => Some(("fm27", "27", "FM27")),
-        "26" | "2026" => Some(("fm27", "27", "FM27")),
+        "26" | "2026" => Some(("fm26", "26", "FM26")),
         "24" | "2024" => Some(("fm24", "24", "FM24")),
         "23" | "2023" => Some(("fm23", "23", "FM23")),
         "22" | "2022" => Some(("fm22", "22", "FM22")),
@@ -425,8 +425,9 @@ pub fn detect_fm_targets_in_si_dir(
     si_dir: Option<&Path>,
     fm27_override: Option<&Path>,
 ) -> Vec<crate::state::FmTarget> {
-    let candidates: [(&str, &str, &str); 4] = [
+    let candidates: [(&str, &str, &str); 5] = [
         ("fm27", "FM27", "Football Manager 27"),
+        ("fm26", "FM26", "Football Manager 26"),
         ("fm24", "FM24", "Football Manager 2024"),
         ("fm23", "FM23", "Football Manager 2023"),
         ("fm22", "FM22", "Football Manager 2022"),
@@ -487,11 +488,17 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
         }
     }
     if let Some(custom) = fm27_custom_dir.filter(|p| p.is_dir()) {
+        let inferred = infer_fm_version(&custom.to_string_lossy());
+        let (cid, cver, clabel, cname) = if inferred == "26" {
+            ("fm26", "26", "FM26", "Football Manager 26")
+        } else {
+            ("fm27", "27", "FM27", "Football Manager 27")
+        };
         push_unique(LaunchableFmGame {
-            id: "fm27".into(),
-            fm_version: "27".into(),
-            label: "FM27".into(),
-            name: "Football Manager 27".into(),
+            id: cid.into(),
+            fm_version: cver.into(),
+            label: clabel.into(),
+            name: cname.into(),
             path: custom.to_string_lossy().to_string(),
             source: "custom".into(),
             app_id: None,
@@ -622,6 +629,7 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
     for letter in b'C'..=b'Z' {
         let drv = letter as char;
         for (id, ver, label, folder) in [
+            ("fm26", "26", "FM26", "Football Manager 26"),
             ("fm24", "24", "FM24", "Football Manager 2024"),
             ("fm23", "23", "FM23", "Football Manager 2023"),
             ("fm22", "22", "FM22", "Football Manager 2022"),
@@ -653,10 +661,11 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
 
     let rank = |id: &str| match id {
         "fm27" => 0,
-        "fm24" => 1,
-        "fm23" => 2,
-        "fm22" => 3,
-        _ => 4,
+        "fm26" => 1,
+        "fm24" => 2,
+        "fm23" => 3,
+        "fm22" => 4,
+        _ => 5,
     };
     found.sort_by_key(|g| rank(&g.id));
     found
@@ -1238,5 +1247,22 @@ mod tests {
         assert!(!is_fm_process_name_macos("Football Manager 27 Editor"));
         assert!(is_fm_process_name_windows("fm.exe"));
         assert!(!is_fm_process_name_windows("fm"));
+    }
+
+    #[test]
+    fn detects_fm26_separately_from_fm27_in_targets_and_launch_ids() {
+        assert_eq!(normalize_fm_game_id("26", None), Some(("fm26", "26", "FM26")));
+        assert_eq!(normalize_fm_game_id("2026", None), Some(("fm26", "26", "FM26")));
+        assert_eq!(normalize_fm_game_id("27", None), Some(("fm27", "27", "FM27")));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let si_dir = tmp.path().join("Sports Interactive");
+        fs::create_dir_all(si_dir.join("Football Manager 26")).unwrap();
+        fs::create_dir_all(si_dir.join("Football Manager 2024")).unwrap();
+
+        let targets = detect_fm_targets_in_si_dir(Some(&si_dir), None);
+        let ids: Vec<&str> = targets.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, vec!["fm27", "fm26", "fm24"]);
+        assert!(targets.iter().find(|t| t.id == "fm26").unwrap().detected);
     }
 }

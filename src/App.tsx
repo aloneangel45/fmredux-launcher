@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_VERSION, api } from "./lib/tauri";
-import { tr } from "./i18n/tr";
-import { en } from "./i18n/en";
+import { getTranslation, isRtlLanguage, normalizeLanguage } from "./i18n";
 import { localizeCatalogItem, localizeNewsItem } from "./i18n/catalog";
 import type {
   AuthSessionStatus,
   BootstrapResponse,
   CatalogItem,
   DownloadProgress,
+  LanguageCode,
   NavTab,
   NewsItem,
   UpdateReport,
@@ -155,10 +155,41 @@ export function App() {
       });
   }, [updates, boot, busyId, updatingSelf]);
 
-  const lang: "tr" | "en" = boot?.state.settings.language === "en" ? "en" : "tr";
-  const t = lang === "en" ? en : tr;
+  const lang = normalizeLanguage(boot?.state.settings.language);
+  const t = getTranslation(lang);
   const tRef = useRef(t);
   tRef.current = t;
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = isRtlLanguage(lang) ? "rtl" : "ltr";
+  }, [lang]);
+
+  // Auto-Save Guardian: silently back up the latest FM27 career save whenever FM27 closes.
+  const prevFmRunningRef = useRef<boolean>(false);
+  useEffect(() => {
+    const running = Boolean(boot?.fmRunning);
+    const wasRunning = prevFmRunningRef.current;
+    prevFmRunningRef.current = running;
+    if (wasRunning && !running && boot?.state.settings.autoSaveBackupEnabled !== false) {
+      const timer = setTimeout(() => {
+        api
+          .triggerAutoSaveBackup()
+          .then((entry) => {
+            if (entry) {
+              const mb = (entry.sizeBytes / (1024 * 1024)).toFixed(1);
+              showToast(
+                lang === "tr"
+                  ? `Kariyer otomatik yedeklendi: ${entry.careerName} (${mb} MB)`
+                  : `Career auto-backed up: ${entry.careerName} (${mb} MB)`
+              );
+            }
+          })
+          .catch(() => {});
+      }, 1500);
+      return () => clearTimeout(timer);
+    }
+  }, [boot?.fmRunning, boot?.state.settings.autoSaveBackupEnabled, lang]);
 
   const refreshAuthSession = async (manual = false) => {
     try {
@@ -313,9 +344,8 @@ export function App() {
     [rawNews, lang]
   );
 
-  const toggleLanguage = async () => {
+  const selectLanguage = async (nextLang: LanguageCode) => {
     if (!boot) return;
-    const nextLang = lang === "tr" ? "en" : "tr";
     try {
       const next = await api.saveSettings({
         ...boot.state.settings,
@@ -351,7 +381,7 @@ export function App() {
         <AuthGateView
           t={t}
           lang={lang}
-          onToggleLang={toggleLanguage}
+          onSelectLang={selectLanguage}
           onOpenBugReport={() => setBugOpen(true)}
           onAuthenticated={(status) => {
             setAuth(status);
@@ -383,15 +413,13 @@ export function App() {
               </div>
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[var(--accent)]/20 text-[var(--accent)] font-label text-[11px] font-extrabold uppercase tracking-[0.16em]">
-                  {lang === "en" ? "REQUIRED UPDATE" : "ZORUNLU GÜNCELLEME"}
+                  {t.extra.requiredUpdateBadge}
                 </div>
                 <h2 className="font-display font-black text-xl text-white">
                   FMRedux Launcher v{updates.launcher.latestVersion}
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  {lang === "en"
-                    ? `Your current version (v${APP_VERSION}) is outdated. Please update to continue using FMRedux Launcher.`
-                    : `Mevcut sürümün (v${APP_VERSION}) eski. FMRedux Launcher'ı sorunsuz kullanmaya devam etmek için tek tıkla güncelle.`}
+                  {t.extra.outdatedDesc(APP_VERSION)}
                 </p>
                 {updates.launcher.notes && (
                   <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] p-3 text-[11px] text-[var(--text-secondary)] text-left leading-relaxed">
@@ -403,7 +431,7 @@ export function App() {
               {progress?.modId === "fmredux.launcher" && (
                 <div className="space-y-1.5 text-left">
                   <div className="flex justify-between text-[11px] font-bold text-[var(--text-secondary)]">
-                    <span>{lang === "en" ? "Downloading update..." : "Güncelleme indiriliyor..."}</span>
+                    <span>{t.extra.downloadingUpdate}</span>
                     <span className="text-[var(--accent)]">%{progress.percent.toFixed(0)}</span>
                   </div>
                   <div className="w-full h-2 rounded-full bg-white/[0.07] overflow-hidden">
@@ -483,11 +511,7 @@ export function App() {
 
   const runInstallBepInEx = async () => {
     if (installBusyRef.current) {
-      showToast(
-        lang === "en"
-          ? "A mod download is currently in progress. Please install BepInEx once it finishes."
-          : "Aktif bir mod indirmesi devam ediyor; bitince BepInEx kurulumunu başlatın."
-      );
+      showToast(t.extra.bepBusyModDownloading);
       return;
     }
     setBusyId("bep");
@@ -541,7 +565,7 @@ export function App() {
     installQueueRef.current = installQueueRef.current.filter((x) => x.id !== modId);
     setInstallQueue([...installQueueRef.current]);
     if (installQueueRef.current.length < before) {
-      showToast(lang === "en" ? "Removed from download queue." : "İndirme sırasından çıkarıldı.");
+      showToast(t.extra.removedFromQueue);
     }
   };
 
@@ -561,20 +585,12 @@ export function App() {
         activeInstallIdRef.current === item.id ||
         installQueueRef.current.some((q) => q.id === item.id)
       ) {
-        showToast(
-          lang === "en"
-            ? `${item.name} is already downloading or queued.`
-            : `${item.name} zaten indiriliyor veya sırada.`
-        );
+        showToast(t.extra.alreadyQueued(item.name));
         return;
       }
       installQueueRef.current = [...installQueueRef.current, item];
       setInstallQueue([...installQueueRef.current]);
-      showToast(
-        lang === "en"
-          ? `Added to queue (#${installQueueRef.current.length}): ${item.name}`
-          : `Sıraya eklendi (#${installQueueRef.current.length}): ${item.name}`
-      );
+      showToast(t.extra.addedToQueue(installQueueRef.current.length, item.name));
       return;
     }
 
@@ -740,11 +756,7 @@ export function App() {
       const { queued, autoDisabledMod, boot: nextBoot } = await api.toggleMod(modId, enabled);
       setBoot(nextBoot);
       if (autoDisabledMod) {
-        showToast(
-          lang === "en"
-            ? `Conflict prevented: ${autoDisabledMod} was automatically disabled.`
-            : `Çakışma önlendi: ${autoDisabledMod} otomatik olarak pasife alındı.`
-        );
+        showToast(t.extra.conflictAutoDisabled(autoDisabledMod));
       } else if (queued) showToast(t.toasts.queuedAction);
       else showToast(enabled ? t.toasts.modEnabled : t.toasts.modDisabled);
     } catch (e) {
@@ -798,7 +810,7 @@ export function App() {
         offlineCached={auth.offlineCached}
         onRefreshAuth={() => void refreshAuthSession(true)}
         onLogout={handleLogout}
-        onToggleLang={toggleLanguage}
+        onSelectLang={selectLanguage}
         onOpenDiagnostics={() => setDiagOpen(true)}
         onOpenBugReport={() => setBugOpen(true)}
         onOpenWhatsNew={() => setWhatsNewOpen({ open: true, justUpdated: false })}
@@ -920,20 +932,12 @@ export function App() {
                   next.state.fmTargets?.find((ft) => ft.id === targetId)?.label ??
                   targetId.toUpperCase();
                 if (autoDisabledMod) {
-                  showToast(
-                    lang === "en"
-                      ? `Linked to ${label} · Conflict prevented: ${autoDisabledMod} disabled.`
-                      : `${label}'e bağlandı · Çakışma önlendi: ${autoDisabledMod} otomatik pasife alındı.`
-                  );
+                  showToast(t.extra.linkedWithConflict(label, autoDisabledMod));
                 } else {
                   showToast(
                     enabled
-                      ? lang === "en"
-                        ? `Linked to ${label} (0 MB extra · instant)`
-                        : `${label}'e anında bağlandı (0 MB ekstra alan)!`
-                      : lang === "en"
-                        ? `Unlinked from ${label} (FM27 untouched)`
-                        : `${label} bağlantısı kaldırıldı (FM27 korundu).`
+                      ? t.extra.linkedToTarget(label)
+                      : t.extra.unlinkedFromTarget(label)
                   );
                 }
               } catch (e) {
@@ -949,12 +953,8 @@ export function App() {
                   targetId.toUpperCase();
                 showToast(
                   count > 0
-                    ? lang === "en"
-                      ? `Linked ${count} graphics pack(s) to ${label} (0 MB extra)!`
-                      : `${count} grafik paketi tek tıkla ${label}'e bağlandı (0 MB ekstra alan)!`
-                    : lang === "en"
-                      ? "No multi-FM graphics packs installed yet."
-                      : "Henüz kurulu çoklu FM grafik paketi yok."
+                    ? t.extra.syncedGraphicsCount(count, label)
+                    : t.extra.allGraphicsAlreadyLinked(label)
                 );
               } catch (e) {
                 showToast(String(e));
@@ -1261,15 +1261,13 @@ export function App() {
               </div>
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[var(--accent)]/20 text-[var(--accent)] font-label text-[11px] font-extrabold uppercase tracking-[0.16em]">
-                  {lang === "en" ? "REQUIRED UPDATE" : "ZORUNLU GÜNCELLEME"}
+                  {t.extra.requiredUpdateBadge}
                 </div>
                 <h2 className="font-display font-black text-xl text-white">
                   FMRedux Launcher v{updates.launcher.latestVersion}
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  {lang === "en"
-                    ? `Your current version (v${APP_VERSION}) is outdated. Please update to continue using FMRedux Launcher.`
-                    : `Mevcut sürümün (v${APP_VERSION}) eski. FMRedux Launcher'ı sorunsuz kullanmaya devam etmek için tek tıkla güncelle.`}
+                  {t.extra.outdatedDesc(APP_VERSION)}
                 </p>
                 {updates.launcher.notes && (
                   <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] p-3 text-[11px] text-[var(--text-secondary)] text-left leading-relaxed">
@@ -1281,7 +1279,7 @@ export function App() {
               {progress?.modId === "fmredux.launcher" && (
                 <div className="space-y-1.5 text-left">
                   <div className="flex justify-between text-[11px] font-bold text-[var(--text-secondary)]">
-                    <span>{lang === "en" ? "Downloading update..." : "Güncelleme indiriliyor..."}</span>
+                    <span>{t.extra.downloadingUpdate}</span>
                     <span className="text-[var(--accent)]">%{progress.percent.toFixed(0)}</span>
                   </div>
                   <div className="w-full h-2 rounded-full bg-white/[0.07] overflow-hidden">

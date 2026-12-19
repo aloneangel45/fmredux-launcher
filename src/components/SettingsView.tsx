@@ -15,7 +15,14 @@ import {
 import { api } from "../lib/tauri";
 import { getMacOsGuide, isMacOS } from "../lib/platform";
 import { ManagerPhotoCard } from "./ManagerPhotoCard";
-import type { AuthUser, BootstrapResponse, LauncherSettings } from "../types";
+import { SUPPORTED_LANGUAGES, normalizeLanguage } from "../i18n";
+import type {
+  AuthUser,
+  AutoSaveBackupEntry,
+  BootstrapResponse,
+  LanguageCode,
+  LauncherSettings,
+} from "../types";
 import type { Translation } from "../i18n/tr";
 
 interface SettingsViewProps {
@@ -48,6 +55,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [perfProfile, setPerfProfile] = useState<"Lite" | "Standard" | "Ultra">("Standard");
   const [nihatFreq, setNihatFreq] = useState<number>(1.0);
   const [lastBackupDir, setLastBackupDir] = useState<string | null>(null);
+  const [autoBackups, setAutoBackups] = useState<AutoSaveBackupEntry[]>([]);
+  const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
+
+  const loadAutoBackups = async () => {
+    try {
+      const list = await api.listAutoSaveBackups();
+      setAutoBackups(list);
+    } catch {
+      // ignore
+    }
+  };
 
   const loadLog = async () => {
     try {
@@ -60,6 +78,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     loadLog();
+    loadAutoBackups();
     api
       .getExtrasStatus()
       .then((ex) => {
@@ -154,7 +173,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     { id: "general", label: t.settings.tabGeneral, icon: <Sliders className="w-4 h-4" /> },
     {
       id: "manager",
-      label: boot.state.settings.language === "en" ? "Manager Portrait" : "Menajer Portresi",
+      label: t.extra.managerProfile,
       icon: <Camera className="w-4 h-4" />,
     },
     { id: "performance", label: t.settings.tabPerformance, icon: <CheckCircle2 className="w-4 h-4" /> },
@@ -194,7 +213,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="max-w-3xl space-y-10 pb-12">
           {section === "manager" && (
             <ManagerPhotoCard
-              lang={boot.state.settings.language === "en" ? "en" : "tr"}
+              lang={normalizeLanguage(boot.state.settings.language)}
               gameDir={boot.state.gameDir}
               onToast={onToast}
             />
@@ -263,21 +282,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {t.settings.prefsTitle}
                   </h2>
                 </div>
-                <div className="py-4 flex items-center justify-between gap-6">
+                <div className="py-4 space-y-3">
                   <div>
                     <div className="text-sm font-semibold text-white">{t.settings.language}</div>
                     <div className="text-xs text-[var(--text-muted)] mt-0.5">
                       {t.settings.languageDesc}
                     </div>
                   </div>
-                  <select
-                    value={boot.state.settings.language}
-                    onChange={(e) => updatePref({ language: e.target.value as "tr" | "en" })}
-                    className="px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-xs font-semibold outline-none focus:border-[var(--accent)] cursor-pointer"
-                  >
-                    <option value="tr" className="bg-[#0B0F18]">Türkçe</option>
-                    <option value="en" className="bg-[#0B0F18]">English</option>
-                  </select>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                    {SUPPORTED_LANGUAGES.map((item) => {
+                      const active = normalizeLanguage(boot.state.settings.language) === item.code;
+                      return (
+                        <button
+                          key={item.code}
+                          type="button"
+                          onClick={() => updatePref({ language: item.code as LanguageCode })}
+                          className={`px-3 py-2.5 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-2 ${
+                            active
+                              ? "bg-[var(--accent)]/15 border-[var(--accent)] text-white"
+                              : "bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                          }`}
+                        >
+                          <span className="text-xs font-semibold truncate">{item.nativeName}</span>
+                          <span
+                            className={`text-[10px] font-label font-extrabold tracking-wider shrink-0 ${
+                              active ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
+                            }`}
+                          >
+                            {item.shortCode}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
 
@@ -405,7 +442,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               onUpdateBoot(next);
                               onToast(
                                 count > 0
-                                  ? `${count} grafik paketi ${ft.label}'e bağlandı (0 MB ekstra alan)!`
+                                  ? `${count} grafik paketi ${ft.label} klasörüne bağlandı (0 MB ekstra alan)!`
                                   : "Henüz kurulu çoklu FM grafik paketi yok."
                               );
                             } catch (e) {
@@ -418,7 +455,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         >
                           {boot.state.settings.language === "en"
                             ? `Link All Graphics to ${ft.label}`
-                            : `Tüm FM27 Grafiklerini ${ft.label}'e Bağla`}
+                            : `Tüm FM27 Grafiklerini ${ft.label} Klasörüne Bağla`}
                         </button>
                       ) : (
                         <span className="text-xs font-semibold text-emerald-400">
@@ -834,6 +871,128 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </button>
                     )}
                   </div>
+                </div>
+
+                {/* Auto-Save Guardian (Last 5 Career Snapshots + 1-Click Restore) */}
+                <div className="rounded-2xl bg-white/[0.025] border border-white/[0.08] p-4 space-y-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-bold text-white">
+                        {normalizeLanguage(boot.state.settings.language) === "tr"
+                          ? "Otomatik Kariyer Save Koruyucu (Son 5 Yedek)"
+                          : "Auto-Save Career Guardian (Last 5 Backups)"}
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                        {normalizeLanguage(boot.state.settings.language) === "tr"
+                          ? "FM27 her kapandığında son oynadığın kariyeri sessizce yedekler, en fazla 5 sürüm saklar. Save bozulursa 1 tıkla geri dön."
+                          : "Silently backs up your latest career whenever FM27 closes, keeping the latest 5 snapshots for 1-click recovery."}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy === "autosave"}
+                        onClick={async () => {
+                          setBusy("autosave");
+                          try {
+                            const entry = await api.triggerAutoSaveBackup();
+                            await loadAutoBackups();
+                            onToast(
+                              entry
+                                ? normalizeLanguage(boot.state.settings.language) === "tr"
+                                  ? `Kariyer yedeklendi: ${entry.careerName}`
+                                  : `Career backed up: ${entry.careerName}`
+                                : normalizeLanguage(boot.state.settings.language) === "tr"
+                                  ? "Son kariyer zaten güncel yedekte."
+                                  : "Latest career is already backed up."
+                            );
+                          } catch (e) {
+                            onToast(String(e));
+                          } finally {
+                            setBusy(null);
+                          }
+                        }}
+                        className="px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.10] border border-white/10 text-xs font-semibold text-white transition cursor-pointer disabled:opacity-45"
+                      >
+                        {normalizeLanguage(boot.state.settings.language) === "tr"
+                          ? "Anlık Al"
+                          : "Backup Now"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updatePref({
+                            autoSaveBackupEnabled: !(boot.state.settings.autoSaveBackupEnabled ?? true),
+                          })
+                        }
+                        className={`w-11 h-6 rounded-full transition relative cursor-pointer ${
+                          (boot.state.settings.autoSaveBackupEnabled ?? true)
+                            ? "bg-emerald-500"
+                            : "bg-white/15"
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${
+                            (boot.state.settings.autoSaveBackupEnabled ?? true)
+                              ? "left-[22px]"
+                              : "left-0.5"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {autoBackups.length > 0 && (
+                    <div className="divide-y divide-white/[0.05] border-t border-white/[0.06] pt-2">
+                      {autoBackups.map((bk) => (
+                        <div
+                          key={bk.id}
+                          className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white truncate">{bk.careerName}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {new Date(bk.createdAt).toLocaleString()} ·{" "}
+                              {(bk.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={boot.fmRunning || busy === bk.id}
+                            onClick={async () => {
+                              if (confirmRestoreId !== bk.id) {
+                                setConfirmRestoreId(bk.id);
+                                return;
+                              }
+                              setConfirmRestoreId(null);
+                              setBusy(bk.id);
+                              try {
+                                const msg = await api.restoreAutoSaveBackup(bk.id);
+                                onToast(msg);
+                              } catch (e) {
+                                onToast(String(e));
+                              } finally {
+                                setBusy(null);
+                              }
+                            }}
+                            className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 cursor-pointer disabled:opacity-45 transition border ${
+                              confirmRestoreId === bk.id
+                                ? "bg-amber-500/25 hover:bg-amber-500/35 border-amber-400/60 text-amber-200"
+                                : "bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/35 text-emerald-300"
+                            }`}
+                          >
+                            {confirmRestoreId === bk.id
+                              ? normalizeLanguage(boot.state.settings.language) === "tr"
+                                ? "Emin misin? Onayla"
+                                : "Confirm Restore"
+                              : normalizeLanguage(boot.state.settings.language) === "tr"
+                                ? "Geri Yükle"
+                                : "Restore"}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </section>
 
