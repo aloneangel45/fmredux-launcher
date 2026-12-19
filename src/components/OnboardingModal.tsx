@@ -30,7 +30,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
 
   const spikerInstalled = boot.state.installedMods.some((m) => m.id === "fmredux.turkce-spiker");
   const spikerCat = catalog.find((c) => c.id === "fmredux.turkce-spiker");
-  const canOneClickSpiker = !!(spikerCat?.downloadUrl || spikerCat?.localSourceDir);
+  const canOneClickSpiker = !isMacOS() && !!(spikerCat?.downloadUrl || spikerCat?.localSourceDir);
   const gameDirValid = boot.state.gameDir.trim().length > 0;
   const detectedOtherFms = (boot.state.fmTargets ?? []).filter(
     (ft) => ft.id !== "fm27" && ft.detected
@@ -39,7 +39,6 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   const isTr = boot.state.settings.language === "tr";
   const macMode = isMacOS();
   const macGuide = getMacOsGuide(boot.state.settings.language);
-  const [macCopied, setMacCopied] = useState(false);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-6">
@@ -82,51 +81,37 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                   <span>{macMode ? macGuide.gameNotFoundMac : t.onboarding.gameNotFound}</span>
                 </div>
               )}
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2
-                    className={`w-4 h-4 shrink-0 ${boot.bepinex.installed ? "text-emerald-400" : "text-amber-400"}`}
-                  />
-                  <span>
-                    {boot.bepinex.installed ? t.onboarding.bepReady : t.onboarding.bepMissing}
-                  </span>
+              {macMode ? (
+                <div className="flex items-center gap-2 pt-1 text-emerald-300 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                  <span>{macGuide.onboardingGraphicsReady}</span>
                 </div>
-                {!boot.bepinex.installed && gameDirValid && (
-                  <button
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      try {
-                        await onInstallBepInEx();
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                    className="px-3 py-1 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50"
-                  >
-                    {busy ? t.settings.bepInstalling : t.onboarding.installBepNow}
-                  </button>
-                )}
-              </div>
-              {macMode && boot.bepinex.installed && (
-                <div className="mt-2 p-3 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 space-y-2">
-                  <div className="text-[11px] text-[var(--text-secondary)]">
-                    {macGuide.onboardingStepHint}
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-[11px] font-bold text-white select-all">
-                      {macGuide.launchOptionsCmd}
+              ) : (
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 ${boot.bepinex.installed ? "text-emerald-400" : "text-amber-400"}`}
+                    />
+                    <span>
+                      {boot.bepinex.installed ? t.onboarding.bepReady : t.onboarding.bepMissing}
                     </span>
-                    <button
-                      onClick={() => {
-                        navigator.clipboard?.writeText(macGuide.launchOptionsCmd).catch(() => {});
-                        setMacCopied(true);
-                      }}
-                      className="px-3 py-1 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-bold shrink-0 cursor-pointer"
-                    >
-                      {macCopied ? "✓" : macGuide.copyBtn}
-                    </button>
                   </div>
+                  {!boot.bepinex.installed && gameDirValid && (
+                    <button
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          await onInstallBepInEx();
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="px-3 py-1 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      {busy ? t.settings.bepInstalling : t.onboarding.installBepNow}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

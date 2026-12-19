@@ -5,6 +5,19 @@ export function isMacOS(): boolean {
   return ua.includes("macintosh") || ua.includes("mac os") || plat.includes("mac");
 }
 
+/**
+ * On macOS, graphics packs (logos, faces, kits, stadiums, Multi-FM symlinks) and
+ * pure-Rust Real Name Fix are fully supported. BepInEx C# code plugins (Commentary,
+ * Broadcast UI / Scoreboard, Club HUD) are marked Coming Soon on macOS.
+ */
+export function isMacOsUnsupportedCodeMod(
+  mod?: { id?: string; executesCode?: boolean } | null
+): boolean {
+  if (!isMacOS() || !mod) return false;
+  if (mod.id === "fmredux.real-name-fix") return false;
+  return Boolean(mod.executesCode);
+}
+
 export interface MacOsGuideCopy {
   launchOptionsCmd: string;
   title: string;
@@ -14,6 +27,11 @@ export interface MacOsGuideCopy {
   gatekeeperHint: string;
   gameNotFoundMac: string;
   onboardingStepHint: string;
+  comingSoonBadge: string;
+  codeModLockedBanner: string;
+  onboardingGraphicsReady: string;
+  settingsMacNoticeTitle: string;
+  settingsMacNoticeDesc: string;
 }
 
 export function getMacOsGuide(lang: string): MacOsGuideCopy {
@@ -31,6 +49,14 @@ export function getMacOsGuide(lang: string): MacOsGuideCopy {
         "FM27 klasörü otomatik bulunamadı — 'Klasör Seç' ile fm.app dizinini gösterebilir veya sonra Ayarlar'dan seçebilirsin.",
       onboardingStepHint:
         "Mac'te BepInEx'in devreye girmesi için Steam → FM27 Özellikler → Başlatma Seçenekleri'ne ekle:",
+      comingSoonBadge: "Yakında macOS'ta",
+      codeModLockedBanner:
+        "Türkçe Spiker, Skorbord (Broadcast UI) ve benzeri kod eklentileri şimdilik yalnızca Windows'ta aktif — macOS desteği yakında geliyor. Tüm Grafik Yamaları (Logolar, Yüzler, Formalar, Stadyumlar) ve Real Name Fix macOS'ta 0 MB anlık paylaşımla tam çalışır.",
+      onboardingGraphicsReady:
+        "macOS Grafik Yamaları (Logolar, Yüzler, Formalar, Stadyumlar) & Real Name Fix hazır!",
+      settingsMacNoticeTitle: "macOS Mod Desteği — Grafik Yamaları & Real Name Fix Aktif",
+      settingsMacNoticeDesc:
+        "macOS sürümünde tüm Grafik Yamaları (Logolar, Yüzler, Formalar, Stadyumlar), Multi-FM 0 MB paylaşım ve Real Name Fix ek kurulum gerekmeden çalışır. Spiker & Skorbord (BepInEx) eklentileri yakında macOS'a eklenecek.",
     };
   }
   return {
@@ -45,5 +71,13 @@ export function getMacOsGuide(lang: string): MacOsGuideCopy {
       "FM27 folder was not detected automatically — click 'Select Folder' to locate fm.app or configure it later in Settings.",
     onboardingStepHint:
       "On macOS, paste this into Steam → FM27 Properties → Launch Options so BepInEx loads:",
+    comingSoonBadge: "Coming Soon on macOS",
+    codeModLockedBanner:
+      "Code plugins (Turkish Commentary, Broadcast UI / Scoreboard, Club HUD) are currently Windows-only — macOS support is coming soon. All Graphics Packs (Logos, Faces, Kits, Stadiums) and Real Name Fix work natively on macOS with 0 MB instant symlinks.",
+    onboardingGraphicsReady:
+      "macOS Graphics Packs (Logos, Faces, Kits, Stadiums) & Real Name Fix ready!",
+    settingsMacNoticeTitle: "macOS Mod Support — Graphics Packs & Real Name Fix Active",
+    settingsMacNoticeDesc:
+      "On macOS, all Graphics Packs (Logos, Faces, Kits, Stadiums), 0 MB Multi-FM sharing, and Real Name Fix work out of the box without BepInEx. Commentary & Scoreboard (BepInEx) plugins are coming soon to macOS.",
   };
 }

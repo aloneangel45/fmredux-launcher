@@ -31,6 +31,7 @@ import {
 import { api } from "../lib/tauri";
 import { formatByteSize } from "../lib/format";
 import { ManagerPhotoCard } from "./ManagerPhotoCard";
+import { getMacOsGuide, isMacOS, isMacOsUnsupportedCodeMod } from "../lib/platform";
 import type {
   BootstrapResponse,
   CatalogItem,
@@ -728,9 +729,11 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                             ? on
                               ? t.library.active
                               : t.library.disabled
-                            : cat?.status === "coming_soon"
-                              ? t.store.comingSoon
-                              : t.library.installable}
+                            : isMacOsUnsupportedCodeMod(cat)
+                              ? getMacOsGuide(lang).comingSoonBadge
+                              : cat?.status === "coming_soon"
+                                ? t.store.comingSoon
+                                : t.library.installable}
                         </span>
                       </div>
                       <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center gap-3">
@@ -1116,6 +1119,10 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                           : t.library.passive}
                     </button>
                   </>
+                ) : isMacOsUnsupportedCodeMod(selectedCatalog) ? (
+                  <span className="px-6 py-2.5 rounded-full bg-white/[0.04] border border-white/10 text-xs font-display font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    {getMacOsGuide(lang).comingSoonBadge}
+                  </span>
                 ) : selectedCatalog?.status === "coming_soon" ? (
                   <span className="px-6 py-2.5 rounded-full bg-white/[0.04] border border-white/10 text-xs font-display font-bold uppercase tracking-wider text-[var(--text-muted)]">
                     {t.store.comingSoon}
@@ -1356,7 +1363,14 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
 
             {/* 4. Sub-Tab Content (Open Steam Editorial Flow) */}
             <div className="px-7 py-7 max-w-6xl space-y-6">
-              {(selectedCatalog?.executesCode || selectedActiveVer?.manifest.executesCode) &&
+              {isMacOsUnsupportedCodeMod(selectedCatalog) ? (
+                <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-100 flex items-center gap-3">
+                  <AlertTriangle className="w-4 h-4 text-sky-300 shrink-0" />
+                  <span className="leading-relaxed">{getMacOsGuide(lang).codeModLockedBanner}</span>
+                </div>
+              ) : (
+                !isMacOS() &&
+                (selectedCatalog?.executesCode || selectedActiveVer?.manifest.executesCode) &&
                 !boot.bepinex.installed &&
                 boot.state.gameDir.trim().length > 0 && (
                   <div className="p-4 rounded-2xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 flex items-center justify-between gap-4">
@@ -1372,7 +1386,8 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                       {busyId === "bep" ? t.settings.bepInstalling : t.library.installBepNow}
                     </button>
                   </div>
-                )}
+                )
+              )}
 
               {(selectedInstalled?.id === "fmredux.real-name-fix" ||
                 selectedCatalog?.id === "fmredux.real-name-fix") &&

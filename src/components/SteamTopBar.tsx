@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/tauri";
+import { isMacOS } from "../lib/platform";
 import type { AuthUser, BepInExStatus, LanguageCode, NavTab, UpdateReport } from "../types";
 import type { Translation } from "../i18n/tr";
 import { LanguageDropdown } from "./LanguageDropdown";
@@ -291,7 +292,7 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
           </button>
         )}
 
-        {(!bepinex.installed || bepinex.proxyConflict) && (
+        {!isMacOS() && (!bepinex.installed || bepinex.proxyConflict) && (
           <button
             onClick={onOpenDiagnostics}
             title={t.menu.healthDoctor}

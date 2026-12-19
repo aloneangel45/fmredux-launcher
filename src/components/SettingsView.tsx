@@ -712,26 +712,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {isMacOS() && (() => {
                   const macGuide = getMacOsGuide(boot.state.settings.language);
                   return (
-                    <div className="p-4 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 space-y-2.5">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div>
-                          <div className="text-sm font-bold text-white">{macGuide.title}</div>
-                          <div className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
-                            {macGuide.desc}
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => {
-                            navigator.clipboard?.writeText(macGuide.launchOptionsCmd).catch(() => {});
-                            onToast(macGuide.copiedToast);
-                          }}
-                          className="px-4 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold shrink-0 transition cursor-pointer"
-                        >
-                          {macGuide.copyBtn}
-                        </button>
-                      </div>
-                      <div className="px-3.5 py-2 rounded-xl bg-black/40 border border-white/10 text-xs font-bold text-white select-all">
-                        {macGuide.launchOptionsCmd}
+                    <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-400/30 space-y-2">
+                      <div className="text-sm font-bold text-white">{macGuide.settingsMacNoticeTitle}</div>
+                      <div className="text-xs text-sky-100/90 leading-relaxed">
+                        {macGuide.settingsMacNoticeDesc}
                       </div>
                       <div className="text-[11px] text-[var(--text-muted)]">
                         {macGuide.gatekeeperHint}
