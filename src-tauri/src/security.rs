@@ -356,6 +356,17 @@ fn find_fm27_db_dirs(game_dir: &Path) -> Result<Vec<PathBuf>, String> {
         game_dir
             .join("fm.app")
             .join("Contents")
+            .join("PlugIns")
+            .join("game_plugin.bundle")
+            .join("Contents")
+            .join("Resources")
+            .join("shared")
+            .join("data")
+            .join("database")
+            .join("db"),
+        game_dir
+            .join("fm.app")
+            .join("Contents")
             .join("Resources")
             .join("shared")
             .join("data")

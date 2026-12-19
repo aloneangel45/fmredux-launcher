@@ -113,13 +113,17 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
     if !sh_path.exists() {
         return Err("run_bepinex.sh bulunamadı.".into());
     }
-    let app_name = crate::game_detect::find_macos_fm_app(game_dir)
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+    let app_bundle = crate::game_detect::find_macos_fm_app(game_dir)
+        .unwrap_or_else(|| game_dir.join("fm.app"));
+    let app_name = app_bundle
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "fm.app".to_string());
     let raw = fs::read_to_string(&sh_path).map_err(|e| format!("run_bepinex.sh okunamadı: {e}"))?;
     let normalized = raw.replace("\r\n", "\n");
     let mut out_lines: Vec<String> = Vec::new();
     let mut set_exec = false;
+    let mut set_arch = false;
     for line in normalized.lines() {
         let trimmed = line.trim();
         if !trimmed.starts_with('#') {
@@ -128,6 +132,13 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
                 if key.eq_ignore_ascii_case("executable_name") {
                     out_lines.push(format!("executable_name=\"{app_name}\""));
                     set_exec = true;
+                    continue;
+                }
+                if key.eq_ignore_ascii_case("archpreference") {
+                    // BepInEx IL2CPP macOS ships x86_64 libcoreclr.dylib; force x86_64 so
+                    // universal fm.app runs under Rosetta 2 on Apple Silicon without arch mismatch.
+                    out_lines.push("archpreference=\"x86_64\"".to_string());
+                    set_arch = true;
                     continue;
                 }
                 if key.eq_ignore_ascii_case("doorstop_enable") {
@@ -141,9 +152,15 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
     if !set_exec {
         out_lines.push(format!("executable_name=\"{app_name}\""));
     }
+    if !set_arch {
+        out_lines.push("archpreference=\"x86_64\"".to_string());
+    }
     let mut content = out_lines.join("\n");
     content.push('\n');
     atomic_write_bytes(&sh_path, content.as_bytes())?;
+
+    // Ensure ScanMethodRefs = false in BepInEx.cfg (Pass16ScanMethodRefs throws on Mach-O universal binaries).
+    ensure_macos_bepinex_cfg_compat(game_dir)?;
 
     #[cfg(unix)]
     {
@@ -163,9 +180,138 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
                 let _ = fs::set_permissions(&dotnet_bin, dp);
             }
         }
+
+        // Create compatibility symlinks verified on real macOS Sequoia + FM27 + BepInEx 6 IL2CPP:
+        // 1) <ExecName>_Data -> fm.app/Contents/Resources/Data (fixes gameDataPath null exception)
+        // 2) GameAssembly.so & GameAssembly.dylib -> fm.app/Contents/Frameworks/GameAssembly.dylib
+        //    (fixes Preloader.DllImportResolver and IL2CPPChainloader NativeLibrary.TryLoad)
+        let contents_dir = app_bundle.join("Contents");
+        let macos_dir = contents_dir.join("MacOS");
+        let resources_data = contents_dir.join("Resources").join("Data");
+        if resources_data.is_dir() {
+            let exec_name = detect_macos_bundle_exec_name(&macos_dir)
+                .unwrap_or_else(|| "Football Manager 27".to_string());
+            let data_link_name = format!("{exec_name}_Data");
+            let _ = create_or_replace_unix_symlink(&resources_data, &game_dir.join(&data_link_name));
+            if macos_dir.is_dir() {
+                let _ = create_or_replace_unix_symlink(&resources_data, &macos_dir.join(&data_link_name));
+            }
+        }
+
+        let game_assembly = contents_dir.join("Frameworks").join("GameAssembly.dylib");
+        if game_assembly.is_file() {
+            for link_name in ["GameAssembly.dylib", "GameAssembly.so"] {
+                let _ = create_or_replace_unix_symlink(&game_assembly, &game_dir.join(link_name));
+                if macos_dir.is_dir() {
+                    let _ = create_or_replace_unix_symlink(&game_assembly, &macos_dir.join(link_name));
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        for target in [
+            game_dir.join("libdoorstop.dylib"),
+            game_dir.join("BepInEx"),
+            game_dir.join("dotnet"),
+            sh_path,
+        ] {
+            if target.exists() {
+                let _ = std::process::Command::new("xattr")
+                    .arg("-cr")
+                    .arg(&target)
+                    .output();
+            }
+        }
     }
 
     Ok(())
+}
+
+fn ensure_macos_bepinex_cfg_compat(game_dir: &Path) -> Result<(), String> {
+    let cfg_dir = game_dir.join("BepInEx").join("config");
+    fs::create_dir_all(&cfg_dir).map_err(|e| format!("BepInEx/config oluşturulamadı: {e}"))?;
+    let cfg_path = cfg_dir.join("BepInEx.cfg");
+    if !cfg_path.exists() {
+        let initial = "[IL2CPP]\nScanMethodRefs = false\n";
+        atomic_write_bytes(&cfg_path, initial.as_bytes())?;
+        return Ok(());
+    }
+    let raw = fs::read_to_string(&cfg_path).unwrap_or_default();
+    let normalized = raw.replace("\r\n", "\n");
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut replaced = false;
+    let mut has_il2cpp_section = false;
+    let mut in_il2cpp = false;
+    for line in normalized.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_il2cpp && !replaced {
+                out_lines.push("ScanMethodRefs = false".to_string());
+                replaced = true;
+            }
+            in_il2cpp = trimmed.eq_ignore_ascii_case("[IL2CPP]");
+            if in_il2cpp {
+                has_il2cpp_section = true;
+            }
+        } else if in_il2cpp && !trimmed.starts_with('#') {
+            if let Some((k, _)) = trimmed.split_once('=') {
+                if k.trim().eq_ignore_ascii_case("ScanMethodRefs") {
+                    out_lines.push("ScanMethodRefs = false".to_string());
+                    replaced = true;
+                    continue;
+                }
+            }
+        }
+        out_lines.push(line.to_string());
+    }
+    if !replaced {
+        if !has_il2cpp_section {
+            if !out_lines.is_empty() && !out_lines.last().map(|s| s.is_empty()).unwrap_or(true) {
+                out_lines.push(String::new());
+            }
+            out_lines.push("[IL2CPP]".to_string());
+        }
+        out_lines.push("ScanMethodRefs = false".to_string());
+    }
+    let mut out = out_lines.join("\n");
+    out.push('\n');
+    atomic_write_bytes(&cfg_path, out.as_bytes())
+}
+
+#[cfg(unix)]
+fn detect_macos_bundle_exec_name(macos_dir: &Path) -> Option<String> {
+    let entries = fs::read_dir(macos_dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.')
+            || name.ends_with(".log")
+            || name.ends_with(".dylib")
+            || name.ends_with(".so")
+            || name.ends_with("_Data")
+        {
+            continue;
+        }
+        return Some(name);
+    }
+    None
+}
+
+#[cfg(unix)]
+fn create_or_replace_unix_symlink(target: &Path, link_path: &Path) -> std::io::Result<()> {
+    if let Ok(meta) = fs::symlink_metadata(link_path) {
+        if meta.file_type().is_symlink() || meta.is_file() {
+            let _ = fs::remove_file(link_path);
+        } else {
+            return Ok(());
+        }
+    }
+    std::os::unix::fs::symlink(target, link_path)
 }
 
 fn detect_bepinex_version_hint(game_dir: &Path) -> Option<String> {

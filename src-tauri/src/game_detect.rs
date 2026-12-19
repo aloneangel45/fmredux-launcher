@@ -34,6 +34,7 @@ pub struct LaunchableFmGame {
 
 pub fn known_steam_app_id(fm_id: &str) -> Option<&'static str> {
     match fm_id {
+        "fm27" => Some("4530370"),
         "fm24" => Some("2252570"),
         "fm23" => Some("1904540"),
         "fm22" => Some("1569040"),
@@ -44,6 +45,7 @@ pub fn known_steam_app_id(fm_id: &str) -> Option<&'static str> {
 pub fn normalize_fm_game_id(ver: &str, app_id: Option<&str>) -> Option<(&'static str, &'static str, &'static str)> {
     if let Some(aid) = app_id {
         match aid.trim() {
+            "4530370" => return Some(("fm27", "27", "FM27")),
             "2252570" => return Some(("fm24", "24", "FM24")),
             "1904540" => return Some(("fm23", "23", "FM23")),
             "1569040" => return Some(("fm22", "22", "FM22")),
