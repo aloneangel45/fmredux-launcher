@@ -445,6 +445,7 @@ async fn run_install_blocking(
                     percent: 0.0,
                     speed_mbps: 0.0,
                     stage: "installing".into(),
+                    speed_limited: false,
                 },
             );
             move |cur: usize, total: usize| {
@@ -462,6 +463,7 @@ async fn run_install_blocking(
                         percent: pct,
                         speed_mbps: 0.0,
                         stage: "installing".into(),
+                        speed_limited: false,
                     },
                 );
             }
@@ -678,6 +680,7 @@ pub async fn update_mod_with_delta_cmd(
                             percent: pct,
                             speed_mbps: 0.0,
                             stage: "installing".into(),
+                            speed_limited: false,
                         },
                     );
                 };

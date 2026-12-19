@@ -94,6 +94,25 @@ pub fn is_tester_role(role: &str) -> bool {
     matches!(role.trim().to_ascii_lowercase().as_str(), "tester" | "admin")
 }
 
+/// Roles eligible for uncapped high-speed downloads (Patreon, Shopier, staff, testers).
+/// Standard/free users download at `FREE_DOWNLOAD_LIMIT_BYTES_PER_SEC` (2 MB/s) on both Windows and macOS.
+pub fn is_fast_download_role(role: &str) -> bool {
+    matches!(
+        role.trim().to_ascii_lowercase().as_str(),
+        "admin" | "tester" | "supporter" | "patron" | "pro" | "vip" | "sponsor" | "donor" | "shopier"
+    )
+}
+
+pub fn current_download_limit_bps() -> Option<u64> {
+    if std::env::var("FMREDUX_ISOLATED_TEST").as_deref() == Ok("1") {
+        return None;
+    }
+    match load_stored_session() {
+        Some(s) if is_fast_download_role(&s.user.role) => None,
+        _ => Some(crate::installer::FREE_DOWNLOAD_LIMIT_BYTES_PER_SEC),
+    }
+}
+
 pub fn stored_session_cookie_and_tester() -> (Option<String>, bool) {
     match load_stored_session() {
         Some(s) => {
@@ -860,5 +879,15 @@ mod tests {
         assert_eq!(decoded.user.display_name, "AloneAngel");
         fs::remove_file(&path).unwrap();
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn is_fast_download_role_matches_supporter_and_staff_tiers() {
+        for r in ["admin", "tester", "supporter", "patron", "pro", "vip", "shopier", "PATRON"] {
+            assert!(is_fast_download_role(r), "expected fast tier for {r}");
+        }
+        for r in ["", "user", "member", "guest"] {
+            assert!(!is_fast_download_role(r), "expected free tier for {r}");
+        }
     }
 }

@@ -941,6 +941,7 @@ pub async fn download_and_launch_self_update(
                     percent: pct,
                     speed_mbps: mbps,
                     stage: "updating".into(),
+                    speed_limited: false,
                 },
             );
             last_emit = std::time::Instant::now();

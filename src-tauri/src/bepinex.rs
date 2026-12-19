@@ -824,6 +824,7 @@ pub async fn install_bepinex_online(
                             percent: pct,
                             speed_mbps: mbps,
                             stage: "downloading".into(),
+                            speed_limited: false,
                         },
                     );
                     last_emit = std::time::Instant::now();

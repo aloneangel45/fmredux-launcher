@@ -14,15 +14,23 @@ import {
   ShieldCheck,
   Sparkles,
   X,
+  Zap,
 } from "lucide-react";
 import { APP_VERSION, api } from "../lib/tauri";
 import { formatByteSize } from "../lib/format";
-import type { BootstrapResponse, CatalogItem, DownloadProgress, UpdateReport } from "../types";
+import {
+  FMREDUX_PATREON_URL,
+  FMREDUX_SHOPIER_URL,
+  FREE_DOWNLOAD_LIMIT_MBPS,
+  isFastDownloadRole,
+} from "../lib/platform";
+import type { AuthUser, BootstrapResponse, CatalogItem, DownloadProgress, UpdateReport } from "../types";
 import type { Translation } from "../i18n/tr";
 
 interface DownloadsViewProps {
   t: Translation;
   boot: BootstrapResponse;
+  authUser?: AuthUser | null;
   catalog: CatalogItem[];
   progress: DownloadProgress | null;
   installQueue: CatalogItem[];
@@ -42,6 +50,7 @@ const SPARK_BARS = 28;
 export const DownloadsView: React.FC<DownloadsViewProps> = ({
   t,
   boot,
+  authUser,
   catalog,
   progress,
   installQueue,
@@ -249,6 +258,69 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Free (2 MB/s) vs Supporter (Unlimited — Patreon / Shopier) Speed Tier Card */}
+          {(() => {
+            const isFast = isFastDownloadRole(authUser?.role);
+            const isTr = (boot.state.settings.language ?? "tr").toLowerCase().startsWith("tr");
+            if (isFast) {
+              return (
+                <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2.5 text-emerald-200 font-semibold">
+                    <Zap className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      {isTr
+                        ? "Destekçi Hızı Aktif — Sınırsız yüksek hızlı R2 CDN indirmesi açık."
+                        : "Supporter Speed Active — Unlimited high-speed R2 CDN downloads unlocked."}
+                    </span>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold uppercase tracking-wider text-emerald-300 shrink-0">
+                    {isTr ? "Sınırsız Hız" : "Unlimited"}
+                  </span>
+                </div>
+              );
+            }
+            return (
+              <div className="rounded-2xl bg-gradient-to-r from-[var(--accent)]/12 via-white/[0.03] to-amber-500/10 border border-[var(--accent)]/30 px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2.5 py-0.5 rounded-full bg-white/[0.07] border border-white/10 text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                      {isTr
+                        ? `Ücretsiz Hız: ${FREE_DOWNLOAD_LIMIT_MBPS.toFixed(1)} MB/s`
+                        : `Free Speed: ${FREE_DOWNLOAD_LIMIT_MBPS.toFixed(1)} MB/s`}
+                    </span>
+                    <span className="font-display font-extrabold text-white flex items-center gap-1">
+                      <Zap className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      {isTr
+                        ? "Hızlı İndirme (Sınırsız) — Destekçi Ol"
+                        : "Fast Download (Unlimited) — Become a Supporter"}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    {isTr
+                      ? "Ücretsiz indirmeler 2 MB/s ile sınırlandırılır. Patreon veya Shopier üzerinden destek olduğunda tüm Windows & macOS paketlerini sınırsız hızda indirirsin."
+                      : "Free downloads are capped at 2 MB/s. Support FMRedux via Patreon or Shopier to unlock unlimited download speeds on both Windows & macOS."}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    onClick={() => void api.openExternal(FMREDUX_PATREON_URL)}
+                    className="fmredux-launch-btn px-4 py-2 rounded-full text-white text-xs font-display font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    Patreon
+                  </button>
+                  <button
+                    onClick={() => void api.openExternal(FMREDUX_SHOPIER_URL)}
+                    className="px-4 py-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/15 text-white text-xs font-display font-bold flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Zap className="w-3.5 h-3.5 text-amber-300" />
+                    Shopier
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </section>
 
         {/* 2. Hero Active Download / Verify / Install Card */}

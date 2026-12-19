@@ -367,6 +367,7 @@ export interface DownloadProgress {
   percent: number;
   speedMbps: number;
   stage: string;
+  speedLimited?: boolean;
 }
 
 export interface NewsItem {

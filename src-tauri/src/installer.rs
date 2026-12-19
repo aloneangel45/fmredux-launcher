@@ -87,6 +87,20 @@ pub struct AudioDemo {
     pub src: String,
 }
 
+pub const FREE_DOWNLOAD_LIMIT_BYTES_PER_SEC: u64 = 2 * 1024 * 1024; // 2.0 MB/s for free tier
+
+/// Pure pacing calculation: given bytes downloaded in the current stream session,
+/// elapsed milliseconds since session start, and an optional byte/sec cap, returns how many
+/// milliseconds to sleep to stay at the target rate (0 if uncapped or already below cap).
+pub fn compute_throttle_sleep_ms(session_bytes: u64, elapsed_ms: u64, limit_bps: Option<u64>) -> u64 {
+    let Some(limit) = limit_bps.filter(|&v| v > 0) else {
+        return 0;
+    };
+    let expected_ms = (session_bytes as u128).saturating_mul(1000) / (limit as u128);
+    let expected_u64 = expected_ms.min(u64::MAX as u128) as u64;
+    expected_u64.saturating_sub(elapsed_ms)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadProgressEvent {
@@ -96,6 +110,8 @@ pub struct DownloadProgressEvent {
     pub percent: f64,
     pub speed_mbps: f64,
     pub stage: String,
+    #[serde(default)]
+    pub speed_limited: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2937,6 +2953,8 @@ pub async fn install_from_url(
         };
 
         let mut stream = resp.bytes_stream();
+        let limit_bps = crate::auth::current_download_limit_bps();
+        let speed_limited = limit_bps.is_some();
         let session_started = std::time::Instant::now();
         let mut session_bytes: u64 = 0;
         let mut last_emit = std::time::Instant::now();
@@ -2973,6 +2991,25 @@ pub async fn install_from_url(
                 drop(file);
                 return Err(e.to_string());
             }
+            if speed_limited {
+                let elapsed_ms = session_started.elapsed().as_millis() as u64;
+                let mut wait_ms = compute_throttle_sleep_ms(session_bytes, elapsed_ms, limit_bps);
+                while wait_ms > 0 {
+                    if let Some(reason) = take_download_abort(mod_id) {
+                        let _ = file.flush();
+                        drop(file);
+                        if reason == DownloadAbortReason::Cancelled {
+                            let _ = fs::remove_file(&part_path);
+                            let _ = fs::remove_file(&meta_path);
+                            return Err("__DOWNLOAD_CANCELLED__".into());
+                        }
+                        return Err("__DOWNLOAD_PAUSED__".into());
+                    }
+                    let slice = wait_ms.min(200);
+                    tokio::time::sleep(std::time::Duration::from_millis(slice)).await;
+                    wait_ms = wait_ms.saturating_sub(slice);
+                }
+            }
             if last_emit.elapsed().as_millis() >= 120 || (total > 0 && downloaded == total) {
                 let secs = session_started.elapsed().as_secs_f64().max(0.05);
                 let mbps = (session_bytes as f64 / (1024.0 * 1024.0)) / secs;
@@ -2990,6 +3027,7 @@ pub async fn install_from_url(
                         percent: pct,
                         speed_mbps: mbps,
                         stage: "downloading".into(),
+                        speed_limited,
                     },
                 );
                 last_emit = std::time::Instant::now();
@@ -3032,6 +3070,7 @@ pub async fn install_from_url(
                 percent: 100.0,
                 speed_mbps: 0.0,
                 stage: "verifying".into(),
+                speed_limited: false,
             },
         );
         let actual = sha256_file(&part_path)?;
@@ -4222,5 +4261,13 @@ mod tests {
         let err = install_from_source_with_fm_check(&mut st, &src_bep, true, false)
             .expect_err("BepInEx mod must require FM27 game_dir");
         assert!(err.contains("FM27"), "error should mention FM27: {err}");
+    }
+
+    #[test]
+    fn compute_throttle_sleep_ms_paces_free_tier_and_skips_fast_tier() {
+        let two_mb = FREE_DOWNLOAD_LIMIT_BYTES_PER_SEC;
+        assert_eq!(compute_throttle_sleep_ms(two_mb * 4, 500, None), 0);
+        assert_eq!(compute_throttle_sleep_ms(two_mb * 2, 1000, Some(two_mb)), 1000);
+        assert_eq!(compute_throttle_sleep_ms(two_mb, 1500, Some(two_mb)), 0);
     }
 }

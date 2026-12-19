@@ -31,7 +31,12 @@ import {
 import { api } from "../lib/tauri";
 import { formatByteSize } from "../lib/format";
 import { ManagerPhotoCard } from "./ManagerPhotoCard";
-import { getMacOsGuide, isMacOS, isMacOsUnsupportedCodeMod } from "../lib/platform";
+import {
+  FMREDUX_PATREON_URL,
+  getMacOsGuide,
+  isMacOS,
+  isMacOsUnsupportedCodeMod,
+} from "../lib/platform";
 import type {
   BootstrapResponse,
   CatalogItem,
@@ -1158,6 +1163,15 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                             >
                               <X className="w-3.5 h-3.5" />
                               {lang === "tr" ? "İptal" : "Cancel"}
+                            </button>
+                          )}
+                          {progress?.speedLimited && (
+                            <button
+                              onClick={() => void api.openExternal(FMREDUX_PATREON_URL)}
+                              title={lang === "tr" ? "Patreon veya Shopier ile sınırsız hız aç" : "Unlock unlimited speed via Patreon or Shopier"}
+                              className="px-3.5 py-2.5 rounded-full bg-[var(--accent)]/20 hover:bg-[var(--accent)]/35 border border-[var(--accent)]/45 text-white font-display font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                            >
+                              ⚡ {lang === "tr" ? "Hızlandır (2 MB/s)" : "Boost Speed (2 MB/s)"}
                             </button>
                           )}
                         </>

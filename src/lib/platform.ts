@@ -1,3 +1,24 @@
+export const FREE_DOWNLOAD_LIMIT_MBPS = 2.0;
+export const FMREDUX_PATREON_URL = "https://fmredux.com/destek?via=patreon";
+export const FMREDUX_SHOPIER_URL = "https://fmredux.com/destek?via=shopier";
+
+const FAST_DOWNLOAD_ROLES = new Set([
+  "admin",
+  "tester",
+  "supporter",
+  "patron",
+  "pro",
+  "vip",
+  "sponsor",
+  "donor",
+  "shopier",
+]);
+
+export function isFastDownloadRole(role?: string | null): boolean {
+  if (!role) return false;
+  return FAST_DOWNLOAD_ROLES.has(role.trim().toLowerCase());
+}
+
 export function isMacOS(): boolean {
   if (typeof navigator === "undefined") return false;
   const ua = (navigator.userAgent ?? "").toLowerCase();

@@ -1065,6 +1065,7 @@ export function App() {
           <DownloadsView
             t={t}
             boot={boot}
+            authUser={auth?.user ?? null}
             catalog={catalog}
             progress={progress}
             installQueue={installQueue}
