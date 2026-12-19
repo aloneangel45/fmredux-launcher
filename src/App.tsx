@@ -560,6 +560,22 @@ export function App() {
     await executeCatalogInstall(item);
   };
 
+  const handlePauseDownload = async (modId: string) => {
+    try {
+      await api.pauseModDownload(modId);
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
+  const handleCancelDownload = async (modId: string) => {
+    try {
+      await api.cancelModDownload(modId);
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
   const removeFromInstallQueue = (modId: string) => {
     const before = installQueueRef.current.length;
     installQueueRef.current = installQueueRef.current.filter((x) => x.id !== modId);
@@ -647,7 +663,22 @@ export function App() {
           }
         } catch (e) {
           setProgress(null);
-          showToast(`${target.name}: ${String(e)}`);
+          const msg = String(e);
+          if (msg.includes("__DOWNLOAD_PAUSED__")) {
+            showToast(
+              lang === "tr"
+                ? `${target.name}: İndirme duraklatıldı — tekrar İndir'e bastığında kaldığı yerden devam eder.`
+                : `${target.name}: Download paused — click Install again to resume.`
+            );
+          } else if (msg.includes("__DOWNLOAD_CANCELLED__")) {
+            showToast(
+              lang === "tr"
+                ? `${target.name}: İndirme iptal edildi.`
+                : `${target.name}: Download cancelled.`
+            );
+          } else {
+            showToast(`${target.name}: ${msg}`);
+          }
         }
 
         if (installQueueRef.current.length > 0) {
@@ -906,6 +937,8 @@ export function App() {
             queuedIds={installQueue.map((q) => q.id)}
             progress={progress}
             onRemoveQueued={removeFromInstallQueue}
+            onPauseDownload={handlePauseDownload}
+            onCancelDownload={handleCancelDownload}
             onPlay={handlePlay}
             onSelectLaunchGame={handleSelectLaunchGame}
             onUpdateMod={handleUpdateMod}
@@ -1037,6 +1070,8 @@ export function App() {
             installQueue={installQueue}
             onRemoveQueued={removeFromInstallQueue}
             onMoveQueuedTop={moveQueuedToTop}
+            onPauseDownload={handlePauseDownload}
+            onCancelDownload={handleCancelDownload}
             updates={updates}
             onRefreshUpdates={refreshUpdates}
             onFlushPending={async () => {

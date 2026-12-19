@@ -1000,7 +1000,7 @@ pub async fn download_and_launch_self_update(
     #[cfg(not(target_os = "macos"))]
     {
         std::process::Command::new(&installer_path)
-            .arg("/UPDATE")
+            .args(["/P", "/UPDATE"])
             .spawn()
             .map_err(|e| format!("Kurulum başlatılamadı: {e}"))?;
 

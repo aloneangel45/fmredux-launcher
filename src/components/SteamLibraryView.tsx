@@ -26,6 +26,7 @@ import {
   UploadCloud,
   User,
   Volume2,
+  X,
 } from "lucide-react";
 import { api } from "../lib/tauri";
 import { formatByteSize } from "../lib/format";
@@ -55,6 +56,8 @@ interface SteamLibraryViewProps {
   queuedIds?: string[];
   progress?: DownloadProgress | null;
   onRemoveQueued?: (modId: string) => void;
+  onPauseDownload?: (modId: string) => void;
+  onCancelDownload?: (modId: string) => void;
   onPlay: (targetId?: string) => void;
   onSelectLaunchGame?: (targetId: string) => void;
   onUpdateMod: (
@@ -97,6 +100,8 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
   queuedIds = [],
   progress = null,
   onRemoveQueued,
+  onPauseDownload,
+  onCancelDownload,
   onPlay,
   onSelectLaunchGame,
   onUpdateMod,
@@ -353,8 +358,8 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
   const sizeBytes =
     manifestFilesBytes > 0 ? manifestFilesBytes : (selectedCatalog?.sizeBytes ?? 0);
   const formattedSize = formatByteSize(sizeBytes);
-  const isBroadcastUi =
-    (selectedInstalled?.id ?? selectedCatalog?.id ?? selectedModId) === "fmredux.broadcast-ui";
+  const activeModId = selectedInstalled?.id ?? selectedCatalog?.id ?? selectedModId;
+  const isBroadcastUi = activeModId === "fmredux.manager-portrait";
   const trust = selectedActiveVer?.trust ?? selectedCatalog?.trust ?? "localUnsigned";
 
   return (
@@ -1043,15 +1048,15 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                         </button>
                       );
                     })()}
-                    <div className="relative flex items-center">
+                    <div className="relative inline-flex items-stretch">
                       <button
                         onClick={() => onPlay(activeLaunchGame?.id)}
                         disabled={boot.fmRunning}
-                        className={`fmredux-launch-btn px-7 py-2.5 text-white font-display font-extrabold text-xs sm:text-sm tracking-wide flex items-center gap-2 disabled:opacity-50 cursor-pointer ${
+                        className={`fmredux-launch-btn h-10 px-7 text-white font-display font-extrabold text-xs sm:text-sm leading-none tracking-wide flex items-center gap-2 disabled:opacity-50 cursor-pointer ${
                           launchableGames.length > 1 ? "rounded-l-full pr-5" : "rounded-full"
                         }`}
                       >
-                        <Play className="w-4 h-4 fill-current" />
+                        <Play className="w-4 h-4 fill-current shrink-0" />
                         {playButtonLabel}
                       </button>
                       {launchableGames.length > 1 && (
@@ -1060,9 +1065,9 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                             disabled={boot.fmRunning}
                             onClick={() => setLaunchMenuOpen((o) => !o)}
                             title={t.extra.selectFmVersionTitle}
-                            className="fmredux-launch-btn pl-2.5 pr-3.5 py-2.5 rounded-r-full border-l border-white/20 text-white disabled:opacity-50 cursor-pointer flex items-center"
+                            className="fmredux-launch-btn h-10 pl-2.5 pr-3.5 rounded-r-full border-l border-white/20 text-white disabled:opacity-50 cursor-pointer flex items-center justify-center"
                           >
-                            <ChevronDown className="w-4 h-4" />
+                            <ChevronDown className="w-4 h-4 shrink-0" />
                           </button>
                           {launchMenuOpen && (
                             <div className="absolute left-0 top-full mt-2 w-56 rounded-2xl bg-[#111726]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 z-50">
@@ -1117,14 +1122,40 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                   </span>
                 ) : selectedCatalog ? (
                   busyId === selectedCatalog.id ? (
-                    <span className="px-6 py-2.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-display font-extrabold text-sm tracking-wide flex items-center gap-2">
-                      <Download className="w-4 h-4 animate-bounce" />
-                      {progress?.modId === selectedCatalog.id
-                        ? progress.stage === "installing"
-                          ? t.extra.installingPct(progress.percent.toFixed(0))
-                          : t.extra.downloadingPct(progress.percent.toFixed(0))
-                        : t.library.installing}
-                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-5 py-2.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-display font-extrabold text-sm tracking-wide flex items-center gap-2">
+                        <Download className="w-4 h-4 animate-bounce" />
+                        {progress?.modId === selectedCatalog.id
+                          ? progress.stage === "installing"
+                            ? t.extra.installingPct(progress.percent.toFixed(0))
+                            : t.extra.downloadingPct(progress.percent.toFixed(0))
+                          : t.library.installing}
+                      </span>
+                      {progress?.stage !== "installing" && progress?.stage !== "verifying" && (
+                        <>
+                          {onPauseDownload && (
+                            <button
+                              onClick={() => onPauseDownload(selectedCatalog.id)}
+                              title={lang === "tr" ? "İndirmeyi duraklat (kaldığı yerden devam eder)" : "Pause download (resumable)"}
+                              className="px-4 py-2.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-200 font-display font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                            >
+                              <Pause className="w-3.5 h-3.5" />
+                              {lang === "tr" ? "Duraklat" : "Pause"}
+                            </button>
+                          )}
+                          {onCancelDownload && (
+                            <button
+                              onClick={() => onCancelDownload(selectedCatalog.id)}
+                              title={lang === "tr" ? "İndirmeyi iptal et ve geçici dosyayı sil" : "Cancel download"}
+                              className="px-3.5 py-2.5 rounded-full bg-red-500/12 hover:bg-red-500/25 border border-red-400/35 text-red-300 font-display font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              {lang === "tr" ? "İptal" : "Cancel"}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   ) : queuedIds.includes(selectedCatalog.id) ? (
                     <button
                       onClick={() => onRemoveQueued?.(selectedCatalog.id)}

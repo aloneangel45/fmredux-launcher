@@ -553,6 +553,26 @@ pub async fn install_spiker_local(
 }
 
 #[tauri::command]
+pub fn pause_mod_download_cmd(mod_id: String) -> Result<(), String> {
+    validate_mod_id(&mod_id)?;
+    crate::installer::request_download_abort(&mod_id, crate::installer::DownloadAbortReason::Paused);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cancel_mod_download_cmd(
+    ctx: State<'_, Mutex<AppContext>>,
+    mod_id: String,
+) -> Result<(), String> {
+    validate_mod_id(&mod_id)?;
+    crate::installer::request_download_abort(&mod_id, crate::installer::DownloadAbortReason::Cancelled);
+    if let Ok(guard) = ctx.lock() {
+        crate::installer::cleanup_partial_download(&guard.state.library_dir, &mod_id);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn install_remote_mod(
     app: AppHandle,
     ctx: State<'_, Mutex<AppContext>>,
@@ -568,11 +588,13 @@ pub async fn install_remote_mod(
     let zip_path = match install_from_url(&app, &mod_id, &url, expected_sha256.as_deref(), &lib_dir).await {
         Ok(p) => p,
         Err(err) => {
-            report_rust_error(
-                &format!("mod.download:{mod_id}"),
-                &err,
-                None,
-            );
+            if err != "__DOWNLOAD_PAUSED__" && err != "__DOWNLOAD_CANCELLED__" {
+                report_rust_error(
+                    &format!("mod.download:{mod_id}"),
+                    &err,
+                    None,
+                );
+            }
             return Err(err);
         }
     };

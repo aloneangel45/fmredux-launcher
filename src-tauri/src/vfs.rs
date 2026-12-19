@@ -47,6 +47,18 @@ fn is_skipped_package_helper(rel_str: &str) -> bool {
         || lower.ends_with(".ps1")
 }
 
+fn is_docs_graphics_pack_dir_target(to_norm: &str) -> bool {
+    let trimmed = to_norm.trim().trim_end_matches('/');
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("$docs/graphics/") {
+        return false;
+    }
+    let segments: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
+    // Require at least 4 segments: $docs / graphics / <category> / <pack_folder>
+    // so we never replace a whole graphics/ or trophies/ root directory.
+    segments.len() >= 4
+}
+
 pub fn compute_mod_file_mappings(
     installed: &InstalledMod,
 ) -> Result<Vec<(PathBuf, String, OverwriteMode)>, String> {
@@ -73,7 +85,10 @@ pub fn compute_mod_file_mappings(
         if !src_base.exists() {
             continue;
         }
-        if src_base.is_dir() && pkg_dir.join(".fmrpack_mount").exists() {
+        if src_base.is_dir()
+            && (pkg_dir.join(".fmrpack_mount").exists()
+                || is_docs_graphics_pack_dir_target(&to_norm))
+        {
             let target_rel = to_norm.trim_end_matches('/').to_string();
             validate_target_rel_path(&format!("{target_rel}/config.xml"))?;
             mappings.push((src_base, target_rel, rule.overwrite.clone()));
@@ -249,6 +264,42 @@ pub fn unmount_junction_only(dst_junction: &Path) -> Result<bool, String> {
     Ok(false)
 }
 
+const SHARING_VIOLATION_BACKOFF_MS: [u64; 5] = [50, 100, 200, 400, 800];
+
+fn is_sharing_violation(err: &std::io::Error) -> bool {
+    err.raw_os_error() == Some(32)
+}
+
+fn retry_on_sharing_violation<T, F>(mut op: F) -> std::io::Result<T>
+where
+    F: FnMut() -> std::io::Result<T>,
+{
+    let mut attempt = 0usize;
+    loop {
+        match op() {
+            Ok(val) => return Ok(val),
+            Err(err)
+                if is_sharing_violation(&err) && attempt < SHARING_VIOLATION_BACKOFF_MS.len() =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(
+                    SHARING_VIOLATION_BACKOFF_MS[attempt],
+                ));
+                attempt += 1;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+fn format_file_io_err(context: &str, src: &Path, dst: &Path, e: std::io::Error) -> String {
+    if is_sharing_violation(&e) {
+        "OneDrive veya antivirüs Belgeler klasöründeki dosyayı kilitliyor. OneDrive eşitlemesini geçici duraklatıp tekrar deneyin."
+            .to_string()
+    } else {
+        format!("{context} {:?} -> {:?}: {e}", src, dst)
+    }
+}
+
 fn link_file_smart(src: &Path, dst: &Path) -> Result<LinkMethod, String> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent).map_err(|e| format_dir_create_err("Hedef klasör hatası", e))?;
@@ -263,9 +314,9 @@ fn link_file_smart(src: &Path, dst: &Path) -> Result<LinkMethod, String> {
         return Ok(LinkMethod::Symlink);
     }
     if dst.exists() || fs::symlink_metadata(dst).is_ok() {
-        let _ = fs::remove_file(dst);
+        let _ = retry_on_sharing_violation(|| fs::remove_file(dst));
     }
-    if fs::hard_link(src, dst).is_ok() {
+    if retry_on_sharing_violation(|| fs::hard_link(src, dst)).is_ok() {
         return Ok(LinkMethod::Hardlink);
     }
     #[cfg(windows)]
@@ -280,7 +331,8 @@ fn link_file_smart(src: &Path, dst: &Path) -> Result<LinkMethod, String> {
             return Ok(LinkMethod::Symlink);
         }
     }
-    fs::copy(src, dst).map_err(|e| format!("Dosya kopyalanamadı {:?} -> {:?}: {e}", src, dst))?;
+    retry_on_sharing_violation(|| fs::copy(src, dst))
+        .map_err(|e| format_file_io_err("Dosya kopyalanamadı", src, dst, e))?;
     Ok(LinkMethod::CopyFallback)
 }
 
@@ -318,7 +370,7 @@ fn cleanup_deployed_links(
             let _ = remove_dir_link(&target_abs);
             removed_count += 1;
         } else if target_abs.exists() || fs::symlink_metadata(&target_abs).is_ok() {
-            let _ = fs::remove_file(&target_abs);
+            let _ = retry_on_sharing_violation(|| fs::remove_file(&target_abs));
             removed_count += 1;
         }
         let bak_sub = backup_subpath(&link.target_rel);
@@ -327,7 +379,7 @@ fn cleanup_deployed_links(
             if let Some(parent) = target_abs.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            let _ = fs::copy(&orig_bak, &target_abs);
+            let _ = retry_on_sharing_violation(|| fs::copy(&orig_bak, &target_abs));
         } else {
             let stop_root = if link.target_rel.to_ascii_lowercase().starts_with("$docs/") {
                 docs_dir
@@ -765,5 +817,106 @@ mod tests {
         fs::write(dst.join("user.txt"), b"keep").unwrap();
         assert!(mount_junction(&src, &dst).is_err());
         assert!(dst.join("user.txt").is_file());
+    }
+
+    #[test]
+    fn retries_sharing_violation_and_formats_onedrive_message() {
+        let mut calls = 0usize;
+        let ok = retry_on_sharing_violation(|| {
+            calls += 1;
+            if calls < 3 {
+                Err(std::io::Error::from_raw_os_error(32))
+            } else {
+                Ok("ok")
+            }
+        })
+        .unwrap();
+        assert_eq!(ok, "ok");
+        assert_eq!(calls, 3);
+
+        let err_msg = format_file_io_err(
+            "Dosya kopyalanamadı",
+            Path::new("a.png"),
+            Path::new("b.png"),
+            std::io::Error::from_raw_os_error(32),
+        );
+        assert!(err_msg.contains("OneDrive"));
+        assert!(!err_msg.contains("os error 32"));
+    }
+
+    #[test]
+    fn docs_graphics_pack_dir_uses_single_junction_mapping() {
+        assert!(is_docs_graphics_pack_dir_target(
+            "$docs/graphics/trophies/FMRedux_Trophy_Pack"
+        ));
+        assert!(!is_docs_graphics_pack_dir_target("$docs/graphics/trophies"));
+        assert!(!is_docs_graphics_pack_dir_target("$docs/graphics"));
+        assert!(!is_docs_graphics_pack_dir_target("BepInEx/plugins/Test"));
+
+        let tmp = tempdir().unwrap();
+        let pkg = tmp.path().join("pkg");
+        fs::create_dir_all(pkg.join("content")).unwrap();
+        fs::write(pkg.join("content/config.xml"), b"<record/>").unwrap();
+        fs::write(pkg.join("content/1.png"), b"PNG").unwrap();
+        fs::write(pkg.join("content/2.png"), b"PNG").unwrap();
+
+        let m = InstalledMod {
+            id: "fmredux.world-trophy-pack".into(),
+            name: "World Trophy Pack".into(),
+            author: "FMRedux".into(),
+            category: ModCategory::Logopack,
+            active_version: "1.0.0".into(),
+            versions: vec![InstalledModVersion {
+                version: "1.0.0".into(),
+                package_dir: pkg.to_string_lossy().to_string(),
+                manifest: ModManifest {
+                    schema: 1,
+                    id: "fmredux.world-trophy-pack".into(),
+                    name: "World Trophy Pack".into(),
+                    summary: None,
+                    version: "1.0.0".into(),
+                    author: "FMRedux".into(),
+                    category: ModCategory::Logopack,
+                    game: GameCompat {
+                        fm: "27".into(),
+                        build_min: None,
+                        build_max: None,
+                    },
+                    requires: Default::default(),
+                    conflicts: vec![],
+                    install: vec![InstallRule {
+                        from: "content".into(),
+                        to: "$docs/graphics/trophies/FMRedux_Trophy_Pack".into(),
+                        overwrite: OverwriteMode::Always,
+                    }],
+                    config_file: None,
+                    config_schema: None,
+                    license: "Proprietary".into(),
+                    access: AccessTier::Public,
+                    contains_licensed_assets: false,
+                    executes_code: false,
+                    support_url: None,
+                    homepage_url: None,
+                    changelog: None,
+                    files: vec![],
+                    signature: None,
+                },
+                trust: TrustLevel::Verified,
+                installed_at: "2026-12-19T00:00:00Z".into(),
+            }],
+            auto_update: true,
+            support_url: None,
+            multi_fm_graphics: true,
+            enabled_targets: vec!["fm27".into()],
+        };
+
+        let mappings = compute_mod_file_mappings(&m).unwrap();
+        assert_eq!(
+            mappings.len(),
+            1,
+            "multi-file $docs/graphics/<cat>/<pack> must emit a single 1ms junction mapping"
+        );
+        assert!(mappings[0].0.is_dir());
+        assert_eq!(mappings[0].1, "$docs/graphics/trophies/FMRedux_Trophy_Pack");
     }
 }

@@ -94,6 +94,8 @@ pub fn run() {
             commands::upload_manager_photo_cmd,
             commands::save_manager_photo_settings_cmd,
             commands::remove_manager_photo_cmd,
+            commands::pause_mod_download_cmd,
+            commands::cancel_mod_download_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running FMRedux Launcher");

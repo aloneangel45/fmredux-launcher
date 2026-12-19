@@ -8,6 +8,7 @@ import {
   Gauge,
   HardDrive,
   History,
+  Pause,
   RefreshCw,
   Rocket,
   ShieldCheck,
@@ -27,6 +28,8 @@ interface DownloadsViewProps {
   installQueue: CatalogItem[];
   onRemoveQueued: (modId: string) => void;
   onMoveQueuedTop?: (modId: string) => void;
+  onPauseDownload?: (modId: string) => void;
+  onCancelDownload?: (modId: string) => void;
   updates: UpdateReport | null;
   onRefreshUpdates: () => Promise<void>;
   onFlushPending: () => Promise<void>;
@@ -44,6 +47,8 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   installQueue,
   onRemoveQueued,
   onMoveQueuedTop,
+  onPauseDownload,
+  onCancelDownload,
   updates,
   onRefreshUpdates,
   onFlushPending,
@@ -288,15 +293,41 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                   {activeMeta?.name ?? progress.modId}
                 </div>
               </div>
-              <div className="text-right shrink-0">
-                <div className="font-display font-black text-2xl text-white">
-                  %{progress.stage === "verifying" ? "100" : progress.percent.toFixed(0)}
-                </div>
+              <div className="text-right shrink-0 flex items-center gap-3">
                 {progress.stage === "downloading" && (
-                  <div className="text-xs font-semibold text-[var(--accent)]">
-                    {progress.speedMbps.toFixed(1)} MB/s
+                  <div className="flex items-center gap-1.5">
+                    {onPauseDownload && (
+                      <button
+                        onClick={() => onPauseDownload(progress.modId)}
+                        title="Duraklat (kaldığı yerden devam eder)"
+                        className="px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-200 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <Pause className="w-3.5 h-3.5" />
+                        Duraklat
+                      </button>
+                    )}
+                    {onCancelDownload && (
+                      <button
+                        onClick={() => onCancelDownload(progress.modId)}
+                        title="İndirmeyi iptal et"
+                        className="px-3 py-1.5 rounded-full bg-red-500/12 hover:bg-red-500/25 border border-red-400/35 text-red-300 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        İptal
+                      </button>
+                    )}
                   </div>
                 )}
+                <div>
+                  <div className="font-display font-black text-2xl text-white">
+                    %{progress.stage === "verifying" ? "100" : progress.percent.toFixed(0)}
+                  </div>
+                  {progress.stage === "downloading" && (
+                    <div className="text-xs font-semibold text-[var(--accent)]">
+                      {progress.speedMbps.toFixed(1)} MB/s
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 

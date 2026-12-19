@@ -541,6 +541,13 @@ pub fn merge_remote_catalog_json(
             } else {
                 vec!["/media/screenshots/stadium-hero.jpg".into()]
             };
+            let is_official_fmredux = author
+                .map(|a| a.to_ascii_lowercase().contains("fmredux"))
+                .unwrap_or(false)
+                || dl_url
+                    .as_deref()
+                    .map(|u| u.starts_with("https://cdn.fmredux.com/"))
+                    .unwrap_or(false);
             items.push(CatalogItem {
                 id: candidate_id,
                 slug: clean_slug.clone(),
@@ -565,7 +572,11 @@ pub fn merge_remote_catalog_json(
                     .unwrap_or("FM27")
                     .to_string(),
                 executes_code: exec_code,
-                trust: TrustLevel::Community,
+                trust: if is_official_fmredux {
+                    TrustLevel::Verified
+                } else {
+                    TrustLevel::Community
+                },
                 size_bytes: size,
                 download_url: dl_url.clone(),
                 local_source_dir: None,
@@ -2725,6 +2736,48 @@ pub fn set_mod_enabled_with_fm_check(
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadAbortReason {
+    Paused,
+    Cancelled,
+}
+
+static DOWNLOAD_ABORTS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, DownloadAbortReason>>,
+> = std::sync::OnceLock::new();
+
+fn download_aborts() -> &'static std::sync::Mutex<std::collections::HashMap<String, DownloadAbortReason>> {
+    DOWNLOAD_ABORTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn request_download_abort(mod_id: &str, reason: DownloadAbortReason) {
+    if let Ok(mut map) = download_aborts().lock() {
+        map.insert(mod_id.to_string(), reason);
+    }
+}
+
+fn clear_download_abort(mod_id: &str) {
+    if let Ok(mut map) = download_aborts().lock() {
+        map.remove(mod_id);
+    }
+}
+
+fn take_download_abort(mod_id: &str) -> Option<DownloadAbortReason> {
+    download_aborts()
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(mod_id))
+}
+
+pub fn cleanup_partial_download(library_dir: &str, mod_id: &str) {
+    let tmp_dir = PathBuf::from(library_dir).join("tmp_downloads");
+    let clean_name = slugify_id(mod_id);
+    for ext in ["fmrpack", "zip"] {
+        let _ = fs::remove_file(tmp_dir.join(format!("{clean_name}.{ext}.part")));
+        let _ = fs::remove_file(tmp_dir.join(format!("{clean_name}.{ext}.part.meta")));
+    }
+}
+
 fn parse_content_range_total(header_val: &str) -> Option<u64> {
     let (_, total_str) = header_val.rsplit_once('/')?;
     let trimmed = total_str.trim();
@@ -2742,6 +2795,7 @@ pub async fn install_from_url(
     library_dir: &str,
 ) -> Result<PathBuf, String> {
     let safe_url = validate_https_url(url, false)?;
+    clear_download_abort(mod_id);
     let expected_norm = if let Some(expected) = expected_sha256 {
         let trimmed = expected.trim();
         if trimmed.len() != 64 || !trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -2795,6 +2849,14 @@ pub async fn install_from_url(
     let mut last_err = String::new();
 
     loop {
+        if let Some(reason) = take_download_abort(mod_id) {
+            if reason == DownloadAbortReason::Cancelled {
+                let _ = fs::remove_file(&part_path);
+                let _ = fs::remove_file(&meta_path);
+                return Err("__DOWNLOAD_CANCELLED__".into());
+            }
+            return Err("__DOWNLOAD_PAUSED__".into());
+        }
         if total > 0 && downloaded >= total {
             break;
         }
@@ -2881,6 +2943,16 @@ pub async fn install_from_url(
         let mut stream_failed = false;
 
         while let Some(chunk) = stream.next().await {
+            if let Some(reason) = take_download_abort(mod_id) {
+                let _ = file.flush();
+                drop(file);
+                if reason == DownloadAbortReason::Cancelled {
+                    let _ = fs::remove_file(&part_path);
+                    let _ = fs::remove_file(&meta_path);
+                    return Err("__DOWNLOAD_CANCELLED__".into());
+                }
+                return Err("__DOWNLOAD_PAUSED__".into());
+            }
             let data = match chunk {
                 Ok(d) => d,
                 Err(e) => {
@@ -2939,6 +3011,14 @@ pub async fn install_from_url(
             });
         }
         // Keep .part file intact and resume automatically after a short pause!
+        if let Some(reason) = take_download_abort(mod_id) {
+            if reason == DownloadAbortReason::Cancelled {
+                let _ = fs::remove_file(&part_path);
+                let _ = fs::remove_file(&meta_path);
+                return Err("__DOWNLOAD_CANCELLED__".into());
+            }
+            return Err("__DOWNLOAD_PAUSED__".into());
+        }
         tokio::time::sleep(std::time::Duration::from_secs((attempt as u64).min(5))).await;
     }
 

@@ -15,6 +15,46 @@ export interface ReleaseEntry {
 
 export const LAUNCHER_CHANGELOG: ReleaseEntry[] = [
   {
+    version: "0.1.7",
+    date: "2026-12-19",
+    headlineTr: "İndirme Duraklat/İptal, Sessiz Güncelleme, OneDrive Zırhı ve UI Cilası",
+    headlineEn: "Pause/Cancel Downloads, Silent In-Place Updates, OneDrive Resilience & UI Polish",
+    items: [
+      {
+        titleTr: "İndirmeleri Duraklatma (Kaldığı Yerden Devam) ve İptal Etme",
+        titleEn: "Resumable Download Pause & Instant Cancel",
+        descTr:
+          "Kütüphane ve İndirmeler ekranından büyük mod indirmelerini tek tıkla duraklatıp kaldığı bayttan devam ettirebilir veya tamamen iptal edebilirsiniz.",
+        descEn:
+          "Pause large mod downloads anytime and resume from the exact byte offset, or cancel cleanly from Library and Downloads.",
+      },
+      {
+        titleTr: "Tek Tık Pasif Yerinde Güncelleme (/P /UPDATE)",
+        titleEn: "Seamless Passive In-Place Updates (/P /UPDATE)",
+        descTr:
+          "Otomatik Launcher güncellemeleri artık kurulum sihirbazı sormadan doğrudan üzerine yükselterek tüm mod kütüphanesini korur.",
+        descEn:
+          "Automatic launcher updates now upgrade passively in-place without prompting to uninstall, preserving your entire mod library.",
+      },
+      {
+        titleTr: "OneDrive Dosya Kilidi Koruması ve 1ms Grafik Bağlama",
+        titleEn: "OneDrive File-Lock Retry & 1ms Graphics Junctions",
+        descTr:
+          "Belgeler klasöründeki OneDrive/antivirüs kilitlerine karşı 5 denemeli otomatik yeniden deneme ve çok dosyalı grafik paketleri için 1ms klasör bağlantısı eklendi.",
+        descEn:
+          "Added 5x retry with friendly guidance for OneDrive/antivirus file locks and instant 1ms directory junctions for multi-file graphics packs.",
+      },
+      {
+        titleTr: "Resmi Mod Doğrulaması, Menajer Profili ve Arayüz Düzeltmeleri",
+        titleEn: "Official Mod Verification, Manager Portrait & UI Fixes",
+        descTr:
+          "Resmi FMRedux modları doğrulanmış rozetle işaretlendi, Menajer Fotoğrafı sekmesi FMRedux Manager Portrait içine taşındı ve Başlat butonu hizası düzeltildi.",
+        descEn:
+          "Official FMRedux mods now display verified trust badges, Manager Photo moved to FMRedux Manager Portrait, and split Play button alignment was fixed.",
+      },
+    ],
+  },
+  {
     version: "0.1.6",
     date: "2026-12-19",
     headlineTr: "Güncelleme Sırasında Mod Kütüphanesi Koruması (Acil Düzeltme)",

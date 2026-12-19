@@ -30,7 +30,7 @@ import type {
   UpdateReport,
 } from "../types";
 
-export const APP_VERSION = "0.1.6";
+export const APP_VERSION = "0.1.7";
 
 export function isTauriEnv(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -483,6 +483,14 @@ export const api = {
   async installLocalMod(sourcePath: string): Promise<BootstrapResponse> {
     const res = await this.installLocalModFull(sourcePath);
     return res.boot;
+  },
+  async pauseModDownload(modId: string): Promise<void> {
+    if (!isTauriEnv()) return;
+    await invoke("pause_mod_download_cmd", { modId });
+  },
+  async cancelModDownload(modId: string): Promise<void> {
+    if (!isTauriEnv()) return;
+    await invoke("cancel_mod_download_cmd", { modId });
   },
   async installRemoteMod(
     modId: string,
