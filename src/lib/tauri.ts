@@ -30,7 +30,7 @@ import type {
   UpdateReport,
 } from "../types";
 
-export const APP_VERSION = "0.1.5";
+export const APP_VERSION = "0.1.6";
 
 export function isTauriEnv(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;

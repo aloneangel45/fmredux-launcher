@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
+#[cfg(target_os = "macos")]
 use tauri_plugin_opener::OpenerExt;
 
 use crate::crypto::sha256_file;
@@ -998,8 +999,9 @@ pub async fn download_and_launch_self_update(
 
     #[cfg(not(target_os = "macos"))]
     {
-        app.opener()
-            .open_path(installer_path.to_string_lossy().to_string(), None::<&str>)
+        std::process::Command::new(&installer_path)
+            .arg("/UPDATE")
+            .spawn()
             .map_err(|e| format!("Kurulum başlatılamadı: {e}"))?;
 
         // Release FMReduxLauncher.exe file lock smoothly so the NSIS updater can upgrade in place.

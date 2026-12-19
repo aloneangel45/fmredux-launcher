@@ -15,6 +15,22 @@ export interface ReleaseEntry {
 
 export const LAUNCHER_CHANGELOG: ReleaseEntry[] = [
   {
+    version: "0.1.6",
+    date: "2026-12-19",
+    headlineTr: "Güncelleme Sırasında Mod Kütüphanesi Koruması (Acil Düzeltme)",
+    headlineEn: "Mod Library Protection During Updates (Hotfix)",
+    items: [
+      {
+        titleTr: "Güvenli Yerinde Güncelleme (/UPDATE) ve Kaldırma Onayı",
+        titleEn: "Safe In-Place Update (/UPDATE) & Explicit Uninstall Confirmation",
+        descTr:
+          "Otomatik ve manuel kurulum güncellemelerinde kurulu modların ve FMReduxLibrary klasörünün korunması garanti altına alındı; kaldırma işlemine açık onay adımı eklendi.",
+        descEn:
+          "Ensured installed mods and FMReduxLibrary are always preserved during automatic and manual updates, with explicit confirmation before any cleanup.",
+      },
+    ],
+  },
+  {
     version: "0.1.5",
     date: "2026-12-19",
     headlineTr: "11 Dil Desteği, Kariyer Save Koruyucu, FM26 & FM24 Grafik Modu ve Stabilite",
