@@ -15,6 +15,13 @@ const MAX_BEPINEX_DOWNLOAD_BYTES: u64 = 150 * 1024 * 1024;
 static BEPINEX_INSTALL_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(target_os = "macos")]
+const MACOS_PATCHED_LIBDOBBY: &[u8] =
+    include_bytes!("../resources/macos_bepinex/libdobby.dylib");
+#[cfg(target_os = "macos")]
+const MACOS_PATCHED_IL2CPP_INTEROP: &[u8] =
+    include_bytes!("../resources/macos_bepinex/Il2CppInterop.Runtime.dll");
+
 struct InFlightGuard;
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
@@ -149,6 +156,14 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
                     out_lines.push("enabled=\"1\"".to_string());
                     continue;
                 }
+                if key == "dyld_library_path" && !line.contains("Contents/Frameworks") {
+                    let indent_len = line.len() - line.trim_start().len();
+                    let indent = &line[..indent_len];
+                    out_lines.push(format!(
+                        "{indent}dyld_library_path=\"${{doorstop_directory}}:${{BASEDIR}}/{app_name}/Contents/Frameworks:${{DYLD_LIBRARY_PATH}}\""
+                    ));
+                    continue;
+                }
             }
         }
         out_lines.push(line.to_string());
@@ -204,10 +219,17 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
 
         let game_assembly = contents_dir.join("Frameworks").join("GameAssembly.dylib");
         if game_assembly.is_file() {
-            for link_name in ["GameAssembly.dylib", "GameAssembly.so"] {
-                let _ = create_or_replace_unix_symlink(&game_assembly, &game_dir.join(link_name));
-                if macos_dir.is_dir() {
-                    let _ = create_or_replace_unix_symlink(&game_assembly, &macos_dir.join(link_name));
+            // Link GameAssembly.so (used by Preloader.DllImportResolver) while keeping
+            // GameAssembly.dylib resolved cleanly via DYLD_LIBRARY_PATH -> Contents/Frameworks.
+            let _ = create_or_replace_unix_symlink(&game_assembly, &game_dir.join("GameAssembly.so"));
+            if macos_dir.is_dir() {
+                let _ = create_or_replace_unix_symlink(&game_assembly, &macos_dir.join("GameAssembly.so"));
+            }
+            for stale in [game_dir.join("GameAssembly.dylib"), macos_dir.join("GameAssembly.dylib")] {
+                if let Ok(meta) = fs::symlink_metadata(&stale) {
+                    if meta.file_type().is_symlink() {
+                        let _ = fs::remove_file(&stale);
+                    }
                 }
             }
         }
@@ -215,6 +237,25 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
 
     #[cfg(target_os = "macos")]
     {
+        // Apply FMRedux-verified macOS Sequoia / Rosetta 2 runtime patches:
+        // 1) libdobby.dylib: COW mach_vm_protect + sys_icache_invalidate + unified NearMemoryArena
+        // 2) Il2CppInterop.Runtime.dll: null-safe ProcessModule fallback + Clang tail-jump resolver
+        let core_dir = game_dir.join("BepInEx").join("core");
+        if core_dir.is_dir() {
+            let dobby_path = core_dir.join("libdobby.dylib");
+            atomic_write_bytes(&dobby_path, MACOS_PATCHED_LIBDOBBY)?;
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if let Ok(meta) = fs::metadata(&dobby_path) {
+                    let mut p = meta.permissions();
+                    p.set_mode(0o755);
+                    let _ = fs::set_permissions(&dobby_path, p);
+                }
+            }
+            let interop_path = core_dir.join("Il2CppInterop.Runtime.dll");
+            atomic_write_bytes(&interop_path, MACOS_PATCHED_IL2CPP_INTEROP)?;
+        }
+
         for target in [
             game_dir.join("libdoorstop.dylib"),
             game_dir.join("BepInEx"),
@@ -1181,7 +1222,7 @@ mod tests {
             zw.write_all(b"DYLIB").unwrap();
             zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/run_bepinex.sh", opts)
                 .unwrap();
-            zw.write_all(b"#!/bin/sh\r\nexecutable_name=\"\"\r\narchpreference=\"arm64,x86_64\"\r\nenabled=\"0\"\r\ndoorstop_enable=\"FALSE\"\r\n")
+            zw.write_all(b"#!/bin/sh\r\nexecutable_name=\"\"\r\narchpreference=\"arm64,x86_64\"\r\nenabled=\"0\"\r\ndoorstop_enable=\"FALSE\"\r\n        dyld_library_path=\"${doorstop_directory}:${DYLD_LIBRARY_PATH}\"\r\n")
                 .unwrap();
             zw.finish().unwrap();
         }
@@ -1200,6 +1241,7 @@ mod tests {
         assert!(sh.contains("archpreference=\"x86_64\""));
         assert!(sh.contains("enabled=\"1\""));
         assert!(sh.contains("doorstop_enable=\"TRUE\""));
+        assert!(sh.contains("${BASEDIR}/fm.app/Contents/Frameworks"));
         assert!(!sh.contains('\r'));
 
         let cfg = fs::read_to_string(game.join("BepInEx/config/BepInEx.cfg")).unwrap();
@@ -1212,9 +1254,20 @@ mod tests {
             let mode = fs::metadata(game.join("run_bepinex.sh")).unwrap().permissions().mode();
             assert_eq!(mode & 0o111, 0o111);
             assert!(fs::symlink_metadata(game.join("Football Manager 27_Data")).unwrap().file_type().is_symlink());
-            assert!(fs::symlink_metadata(game.join("GameAssembly.dylib")).unwrap().file_type().is_symlink());
             assert!(fs::symlink_metadata(game.join("GameAssembly.so")).unwrap().file_type().is_symlink());
-            assert!(fs::symlink_metadata(game.join("fm.app/Contents/MacOS/GameAssembly.dylib")).unwrap().file_type().is_symlink());
+            assert!(fs::symlink_metadata(game.join("fm.app/Contents/MacOS/GameAssembly.so")).unwrap().file_type().is_symlink());
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(
+                fs::read(game.join("BepInEx/core/libdobby.dylib")).unwrap().len(),
+                MACOS_PATCHED_LIBDOBBY.len()
+            );
+            assert_eq!(
+                fs::read(game.join("BepInEx/core/Il2CppInterop.Runtime.dll")).unwrap().len(),
+                MACOS_PATCHED_IL2CPP_INTEROP.len()
+            );
         }
 
         let html = r#"

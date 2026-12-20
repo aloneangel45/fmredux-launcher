@@ -1377,14 +1377,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
 
             {/* 4. Sub-Tab Content (Open Steam Editorial Flow) */}
             <div className="px-7 py-7 max-w-6xl space-y-6">
-              {isMacOsUnsupportedCodeMod(selectedCatalog) ? (
-                <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-100 flex items-center gap-3">
-                  <AlertTriangle className="w-4 h-4 text-sky-300 shrink-0" />
-                  <span className="leading-relaxed">{getMacOsGuide(lang).codeModLockedBanner}</span>
-                </div>
-              ) : (
-                !isMacOS() &&
-                (selectedCatalog?.executesCode || selectedActiveVer?.manifest.executesCode) &&
+              {(selectedCatalog?.executesCode || selectedActiveVer?.manifest.executesCode) &&
                 !boot.bepinex.installed &&
                 boot.state.gameDir.trim().length > 0 && (
                   <div className="p-4 rounded-2xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 flex items-center justify-between gap-4">
@@ -1400,8 +1393,35 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                       {busyId === "bep" ? t.settings.bepInstalling : t.library.installBepNow}
                     </button>
                   </div>
-                )
-              )}
+                )}
+
+              {isMacOS() &&
+                (selectedCatalog?.executesCode || selectedActiveVer?.manifest.executesCode) &&
+                boot.bepinex.installed && (() => {
+                  const macGuide = getMacOsGuide(lang);
+                  return (
+                    <div className="p-4 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 text-xs text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="font-bold">{macGuide.title}</div>
+                        <div className="text-[var(--text-secondary)]">{macGuide.onboardingStepHint}</div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-3 py-1.5 rounded-lg bg-black/40 border border-white/10 font-bold select-all">
+                          {macGuide.launchOptionsCmd}
+                        </span>
+                        <button
+                          onClick={() => {
+                            navigator.clipboard?.writeText(macGuide.launchOptionsCmd).catch(() => {});
+                            onToast(macGuide.copiedToast);
+                          }}
+                          className="px-3.5 py-1.5 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold cursor-pointer"
+                        >
+                          {macGuide.copyBtn}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {(selectedInstalled?.id === "fmredux.real-name-fix" ||
                 selectedCatalog?.id === "fmredux.real-name-fix") &&

@@ -27,16 +27,13 @@ export function isMacOS(): boolean {
 }
 
 /**
- * On macOS, graphics packs (logos, faces, kits, stadiums, Multi-FM symlinks) and
- * pure-Rust Real Name Fix are fully supported. BepInEx C# code plugins (Commentary,
- * Broadcast UI / Scoreboard, Club HUD) are marked Coming Soon on macOS.
+ * All FMRedux mods (Graphics Packs, Real Name Fix, Turkish Commentary, Broadcast UI,
+ * Club HUD) are now verified on macOS via FMRedux's patched BepInEx 6 IL2CPP runtime.
  */
 export function isMacOsUnsupportedCodeMod(
-  mod?: { id?: string; executesCode?: boolean } | null
+  _mod?: { id?: string; executesCode?: boolean } | null
 ): boolean {
-  if (!isMacOS() || !mod) return false;
-  if (mod.id === "fmredux.real-name-fix") return false;
-  return Boolean(mod.executesCode);
+  return false;
 }
 
 export interface MacOsGuideCopy {
