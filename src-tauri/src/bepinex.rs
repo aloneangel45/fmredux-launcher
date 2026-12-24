@@ -1264,9 +1264,16 @@ mod tests {
 
         #[cfg(target_os = "macos")]
         {
-            assert_eq!(
-                fs::read(game.join("BepInEx/core/libdobby.dylib")).unwrap().len(),
-                MACOS_PATCHED_LIBDOBBY.len()
+            let dobby_out = game.join("BepInEx/core/libdobby.dylib");
+            // Ad-hoc codesign appends a Mach-O signature blob to libdobby.dylib, so the signed file is >= raw bytes.
+            assert!(fs::read(&dobby_out).unwrap().len() >= MACOS_PATCHED_LIBDOBBY.len());
+            assert!(
+                std::process::Command::new("codesign")
+                    .args(["--verify", "--strict"])
+                    .arg(&dobby_out)
+                    .status()
+                    .unwrap()
+                    .success()
             );
             assert_eq!(
                 fs::read(game.join("BepInEx/core/Il2CppInterop.Runtime.dll")).unwrap().len(),
