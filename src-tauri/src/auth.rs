@@ -31,6 +31,10 @@ pub struct AuthSessionStatus {
     pub authenticated: bool,
     pub offline_cached: bool,
     pub user: Option<AuthUser>,
+    #[serde(default)]
+    pub verification_required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_email: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -264,6 +268,8 @@ pub async fn login_with_site(
         authenticated: true,
         offline_cached: false,
         user: Some(user),
+        verification_required: false,
+        pending_email: None,
     })
 }
 
@@ -315,6 +321,25 @@ pub async fn register_with_site(
         return Err(err_msg.to_string());
     }
 
+    if json
+        .get("verificationRequired")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        let pending = json
+            .get("email")
+            .and_then(|v| v.as_str())
+            .unwrap_or(clean_email)
+            .to_string();
+        return Ok(AuthSessionStatus {
+            authenticated: false,
+            offline_cached: false,
+            user: None,
+            verification_required: true,
+            pending_email: Some(pending),
+        });
+    }
+
     let token = token_opt.ok_or_else(|| {
         "Kayıt oldu ancak oturum çerezi (fmredux_session) alınamadı.".to_string()
     })?;
@@ -335,7 +360,37 @@ pub async fn register_with_site(
         authenticated: true,
         offline_cached: false,
         user: Some(user),
+        verification_required: false,
+        pending_email: None,
     })
+}
+
+pub async fn resend_verification_email(api_base: &str, email: &str) -> Result<(), String> {
+    let base = validate_https_url(api_base, true)?;
+    let base = base.trim_end_matches('/');
+    let clean_email = email.trim();
+    if clean_email.is_empty() || !clean_email.contains('@') {
+        return Err("Geçerli bir e-posta adresi gerekli.".into());
+    }
+    let client = build_auth_client(12)?;
+    let resp = client
+        .post(format!("{base}/api/auth/resend-verification"))
+        .json(&serde_json::json!({ "email": clean_email }))
+        .send()
+        .await
+        .map_err(|e| format!("fmredux.com sunucusuna bağlanılamadı: {e}"))?;
+    if !resp.status().is_success() {
+        let json: serde_json::Value = resp
+            .json()
+            .await
+            .unwrap_or_else(|_| serde_json::json!({}));
+        let msg = json
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Doğrulama e-postası gönderilemedi.");
+        return Err(msg.to_string());
+    }
+    Ok(())
 }
 
 pub async fn verify_stored_session(api_base: &str) -> AuthSessionStatus {
@@ -344,6 +399,8 @@ pub async fn verify_stored_session(api_base: &str) -> AuthSessionStatus {
             authenticated: false,
             offline_cached: false,
             user: None,
+            verification_required: false,
+            pending_email: None,
         };
     };
 
@@ -352,6 +409,8 @@ pub async fn verify_stored_session(api_base: &str) -> AuthSessionStatus {
             authenticated: true,
             offline_cached: true,
             user: Some(stored.user),
+            verification_required: false,
+            pending_email: None,
         };
     };
     let base = safe_base.trim_end_matches('/');
@@ -361,6 +420,8 @@ pub async fn verify_stored_session(api_base: &str) -> AuthSessionStatus {
             authenticated: true,
             offline_cached: true,
             user: Some(stored.user),
+            verification_required: false,
+            pending_email: None,
         };
     };
 
@@ -375,6 +436,8 @@ pub async fn verify_stored_session(api_base: &str) -> AuthSessionStatus {
                 authenticated: true,
                 offline_cached: false,
                 user: Some(fresh_user),
+                verification_required: false,
+                pending_email: None,
             }
         }
         Ok(None) | Err(401) | Err(403) => {
@@ -383,12 +446,16 @@ pub async fn verify_stored_session(api_base: &str) -> AuthSessionStatus {
                 authenticated: false,
                 offline_cached: false,
                 user: None,
+                verification_required: false,
+                pending_email: None,
             }
         }
         Err(_) => AuthSessionStatus {
             authenticated: true,
             offline_cached: true,
             user: Some(stored.user),
+            verification_required: false,
+            pending_email: None,
         },
     }
 }

@@ -374,6 +374,11 @@ export interface NewsItem {
   slug: string;
   title: string;
   summary: string;
+  body?: string;
+  titleEn?: string;
+  summaryEn?: string;
+  bodyEn?: string;
+  category?: string;
   publishedAt: string;
 }
 
@@ -398,6 +403,8 @@ export interface AuthSessionStatus {
   authenticated: boolean;
   offlineCached: boolean;
   user?: AuthUser | null;
+  verificationRequired?: boolean;
+  pendingEmail?: string | null;
 }
 
 export interface SaveBackupResult {

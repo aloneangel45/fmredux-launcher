@@ -796,6 +796,10 @@ export const api = {
       locale,
     });
   },
+  async resendVerification(email: string): Promise<void> {
+    if (!isTauriEnv()) return;
+    return invoke<void>("auth_resend_verification_cmd", { email });
+  },
   async logout(): Promise<void> {
     if (!isTauriEnv()) {
       sessionStorage.removeItem("fmredux_preview_auth");
@@ -833,8 +837,20 @@ export const api = {
         },
       ];
     }
-    const res = await invoke<{ items?: NewsItem[] }>("fetch_news_cmd");
-    return res.items ?? [];
+    const res = await invoke<{ items?: Record<string, unknown>[] } | Record<string, unknown>[]>("fetch_news_cmd");
+    const rawList = Array.isArray(res) ? res : (res?.items ?? []);
+    return rawList.map((it): NewsItem => {
+      const slug = String(it.slug ?? "");
+      const title = String(it.title ?? it.titleTr ?? it.titleEn ?? "");
+      const summary = String(it.summary ?? it.excerptTr ?? it.excerptEn ?? "");
+      const body = typeof it.bodyTr === "string" ? it.bodyTr : typeof it.body === "string" ? it.body : undefined;
+      const titleEn = typeof it.titleEn === "string" && it.titleEn.trim() ? it.titleEn : undefined;
+      const summaryEn = typeof it.excerptEn === "string" && it.excerptEn.trim() ? it.excerptEn : undefined;
+      const bodyEn = typeof it.bodyEn === "string" && it.bodyEn.trim() ? it.bodyEn : undefined;
+      const category = typeof it.category === "string" ? it.category : undefined;
+      const publishedAt = String(it.publishedAt ?? it.createdAt ?? "").slice(0, 10);
+      return { slug, title, summary, body, titleEn, summaryEn, bodyEn, category, publishedAt };
+    });
   },
   async checkUpdates(): Promise<UpdateReport> {
     if (!isTauriEnv()) {

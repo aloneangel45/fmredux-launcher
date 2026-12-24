@@ -32,7 +32,8 @@ fn acquire_install_slot() -> Result<InstallFlightGuard, String> {
 
 use crate::auth::{
     AuthSessionStatus, BugReportInput, CreatorApplicationInput, CreatorApplicationResult,
-    login_with_site, logout_from_site, register_with_site, submit_bug_report,
+    login_with_site, logout_from_site, register_with_site, resend_verification_email,
+    submit_bug_report,
     submit_creator_application, verify_stored_session,
 };
 use crate::bepinex::{
@@ -169,6 +170,7 @@ pub fn init_app_context() -> AppContext {
         state.game_dir = game_dir.to_string_lossy().to_string();
         let _ = state.save();
     }
+    crate::vfs::prune_missing_installed_mods(&mut state);
     crate::installer::reconcile_preinstalled_fmredux_mods(&mut state);
     let _ = save_bootstrap(&BootstrapPointer {
         game_dir: state.game_dir.clone(),
@@ -180,6 +182,7 @@ pub fn init_app_context() -> AppContext {
 #[tauri::command]
 pub fn get_bootstrap_state(ctx: State<'_, Mutex<AppContext>>) -> Result<BootstrapResponse, String> {
     let mut guard = ctx.lock().map_err(|_| "State lock hatası")?;
+    crate::vfs::prune_missing_installed_mods(&mut guard.state);
     crate::installer::reconcile_preinstalled_fmredux_mods(&mut guard.state);
     guard.state.refresh_fm_targets();
     let boot = build_bootstrap_response(&guard);
@@ -284,7 +287,8 @@ pub async fn set_game_dir(
     };
     let (next_state, boot) = tokio::task::spawn_blocking(move || -> Result<(LauncherState, BootstrapResponse), String> {
         state.game_dir = clean_path;
-        crate::installer::reconcile_preinstalled_fmredux_mods(&mut state);
+        crate::vfs::prune_missing_installed_mods(&mut state);
+    crate::installer::reconcile_preinstalled_fmredux_mods(&mut state);
         state.refresh_fm_targets();
         state.save()?;
         save_bootstrap(&BootstrapPointer {
@@ -1498,6 +1502,18 @@ pub async fn auth_register_cmd(
         }
     }
     res
+}
+
+#[tauri::command]
+pub async fn auth_resend_verification_cmd(
+    ctx: State<'_, Mutex<AppContext>>,
+    email: String,
+) -> Result<(), String> {
+    let api_base = {
+        let guard = ctx.lock().map_err(|_| "State lock hatası")?;
+        guard.state.settings.api_base_url.clone()
+    };
+    resend_verification_email(&api_base, &email).await
 }
 
 #[tauri::command]

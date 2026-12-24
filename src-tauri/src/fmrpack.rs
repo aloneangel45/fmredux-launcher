@@ -384,43 +384,45 @@ pub fn unpack_fmrpack_to_dir(
             batch.push((png_rel.clone(), buf));
         }
 
-        batch.par_iter().for_each(|(png_rel, webp_bytes)| {
-            let decoded = image::load_from_memory_with_format(webp_bytes, ImageFormat::WebP);
-            match decoded {
-                Ok(img) => {
-                    let (w, h) = img.dimensions();
-                    let rgba = img.to_rgba8();
-                    let dst = dest_content_dir.join(png_rel);
-                    match encode_rgba_to_png8(w, h, rgba.as_raw(), colors, &dst) {
-                        Ok(sz) => {
-                            bytes_counter.fetch_add(sz, Ordering::Relaxed);
+        fmrpack_thread_pool().install(|| {
+            batch.par_iter().for_each(|(png_rel, webp_bytes)| {
+                let decoded = image::load_from_memory_with_format(webp_bytes, ImageFormat::WebP);
+                match decoded {
+                    Ok(img) => {
+                        let (w, h) = img.dimensions();
+                        let rgba = img.to_rgba8();
+                        let dst = dest_content_dir.join(png_rel);
+                        match encode_rgba_to_png8(w, h, rgba.as_raw(), colors, &dst) {
+                            Ok(sz) => {
+                                bytes_counter.fetch_add(sz, Ordering::Relaxed);
+                            }
+                            Err(_) => {
+                                skipped_counter.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
-                        Err(_) => {
-                            skipped_counter.fetch_add(1, Ordering::Relaxed);
-                        }
-                    }
 
-                    if gen_small {
-                        let small_img = img.resize(small_sz, small_sz, FilterType::Triangle);
-                        let (sw, sh) = small_img.dimensions();
-                        let srgba = small_img.to_rgba8();
-                        let sdst = small_root.join(png_rel);
-                        if let Ok(ssz) = encode_rgba_to_png8(sw, sh, srgba.as_raw(), 128, &sdst) {
-                            bytes_counter.fetch_add(ssz, Ordering::Relaxed);
-                            small_counter.fetch_add(1, Ordering::Relaxed);
+                        if gen_small {
+                            let small_img = img.resize(small_sz, small_sz, FilterType::Triangle);
+                            let (sw, sh) = small_img.dimensions();
+                            let srgba = small_img.to_rgba8();
+                            let sdst = small_root.join(png_rel);
+                            if let Ok(ssz) = encode_rgba_to_png8(sw, sh, srgba.as_raw(), 128, &sdst) {
+                                bytes_counter.fetch_add(ssz, Ordering::Relaxed);
+                                small_counter.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
                     }
+                    Err(_) => {
+                        skipped_counter.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
-                Err(_) => {
-                    skipped_counter.fetch_add(1, Ordering::Relaxed);
+                let cur = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                if let Some(cb) = progress_cb {
+                    if cur % 250 == 0 || cur == total {
+                        cb(cur, total);
+                    }
                 }
-            }
-            let cur = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
-            if let Some(cb) = progress_cb {
-                if cur % 250 == 0 || cur == total {
-                    cb(cur, total);
-                }
-            }
+            });
         });
     }
 
@@ -432,6 +434,29 @@ pub fn unpack_fmrpack_to_dir(
         small_icons_generated: small_counter.load(Ordering::Relaxed),
         skipped_errors: skipped,
         output_bytes: bytes_counter.load(Ordering::Relaxed),
+    })
+}
+
+fn fmrpack_thread_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let cores = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4);
+        // Leave at least 1-2 CPU cores free so Windows & WebView2 UI never freeze at 100% CPU.
+        let threads = ((cores * 3) / 4)
+            .min(cores.saturating_sub(1))
+            .max(1);
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .thread_name(|i| format!("fmrpack-worker-{i}"))
+            .build()
+            .unwrap_or_else(|_| {
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(1)
+                    .build()
+                    .expect("fallback rayon pool")
+            })
     })
 }
 
@@ -542,43 +567,45 @@ pub fn apply_fmrpack_patch_to_dir(
             batch.push((png_rel.clone(), buf));
         }
 
-        batch.par_iter().for_each(|(png_rel, webp_bytes)| {
-            let decoded = image::load_from_memory_with_format(webp_bytes, ImageFormat::WebP);
-            match decoded {
-                Ok(img) => {
-                    let (w, h) = img.dimensions();
-                    let rgba = img.to_rgba8();
-                    let dst = existing_content_dir.join(png_rel);
-                    match encode_rgba_to_png8(w, h, rgba.as_raw(), colors, &dst) {
-                        Ok(sz) => {
-                            bytes_counter.fetch_add(sz, Ordering::Relaxed);
+        fmrpack_thread_pool().install(|| {
+            batch.par_iter().for_each(|(png_rel, webp_bytes)| {
+                let decoded = image::load_from_memory_with_format(webp_bytes, ImageFormat::WebP);
+                match decoded {
+                    Ok(img) => {
+                        let (w, h) = img.dimensions();
+                        let rgba = img.to_rgba8();
+                        let dst = existing_content_dir.join(png_rel);
+                        match encode_rgba_to_png8(w, h, rgba.as_raw(), colors, &dst) {
+                            Ok(sz) => {
+                                bytes_counter.fetch_add(sz, Ordering::Relaxed);
+                            }
+                            Err(_) => {
+                                skipped_counter.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
-                        Err(_) => {
-                            skipped_counter.fetch_add(1, Ordering::Relaxed);
-                        }
-                    }
 
-                    if gen_small {
-                        let small_img = img.resize(small_sz, small_sz, FilterType::Triangle);
-                        let (sw, sh) = small_img.dimensions();
-                        let srgba = small_img.to_rgba8();
-                        let sdst = small_root.join(png_rel);
-                        if let Ok(ssz) = encode_rgba_to_png8(sw, sh, srgba.as_raw(), 128, &sdst) {
-                            bytes_counter.fetch_add(ssz, Ordering::Relaxed);
-                            small_counter.fetch_add(1, Ordering::Relaxed);
+                        if gen_small {
+                            let small_img = img.resize(small_sz, small_sz, FilterType::Triangle);
+                            let (sw, sh) = small_img.dimensions();
+                            let srgba = small_img.to_rgba8();
+                            let sdst = small_root.join(png_rel);
+                            if let Ok(ssz) = encode_rgba_to_png8(sw, sh, srgba.as_raw(), 128, &sdst) {
+                                bytes_counter.fetch_add(ssz, Ordering::Relaxed);
+                                small_counter.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
                     }
+                    Err(_) => {
+                        skipped_counter.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
-                Err(_) => {
-                    skipped_counter.fetch_add(1, Ordering::Relaxed);
+                let cur = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                if let Some(cb) = progress_cb {
+                    if cur % 100 == 0 || cur == total {
+                        cb(cur, total);
+                    }
                 }
-            }
-            let cur = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
-            if let Some(cb) = progress_cb {
-                if cur % 100 == 0 || cur == total {
-                    cb(cur, total);
-                }
-            }
+            });
         });
     }
 

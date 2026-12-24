@@ -27,7 +27,7 @@ import { DiagnosticsModal } from "./components/DiagnosticsModal";
 import { AboutLegalModal } from "./components/AboutLegalModal";
 import { BugReportModal } from "./components/BugReportModal";
 import { WhatsNewModal } from "./components/WhatsNewModal";
-import { Rocket, UploadCloud, X } from "lucide-react";
+import { Megaphone, Rocket, UploadCloud, X } from "lucide-react";
 
 export function App() {
   const [auth, setAuth] = useState<AuthSessionStatus | null>(null);
@@ -55,6 +55,14 @@ export function App() {
     justUpdated: false,
   });
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [dismissedAnnouncementSlug, setDismissedAnnouncementSlug] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem("fmredux_dismissed_announcement") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
   const [updatingSelf, setUpdatingSelf] = useState(false);
   const [windowDragHover, setWindowDragHover] = useState(false);
   const nativeDropRef = useRef<{
@@ -343,6 +351,20 @@ export function App() {
     () => rawNews.map((item) => localizeNewsItem(item, lang)),
     [rawNews, lang]
   );
+  const activeAnnouncement = useMemo(
+    () => news.find((item) => item.category === "announcement") ?? null,
+    [news]
+  );
+  const showAnnouncementBanner =
+    !!activeAnnouncement && activeAnnouncement.slug !== dismissedAnnouncementSlug;
+
+  const dismissAnnouncement = (slug: string) => {
+    setDismissedAnnouncementSlug(slug);
+    setAnnouncementModalOpen(false);
+    try {
+      window.localStorage.setItem("fmredux_dismissed_announcement", slug);
+    } catch {}
+  };
 
   const selectLanguage = async (nextLang: LanguageCode) => {
     if (!boot) return;
@@ -859,6 +881,40 @@ export function App() {
         libraryDir={boot.state.libraryDir}
       />
 
+      {showAnnouncementBanner && activeAnnouncement && (
+        <div className="shrink-0 px-4 py-2.5 bg-gradient-to-r from-[#261117] via-[#171321] to-[#121726] border-b border-[var(--accent)]/45 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--accent)] text-white font-label text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+              <Megaphone className="w-3 h-3" />
+              {lang === "tr" ? "DUYURU" : "NOTICE"}
+            </span>
+            <div className="min-w-0 flex-1">
+              <span className="font-bold text-white">{activeAnnouncement.title}</span>
+              {activeAnnouncement.summary && (
+                <span className="ml-2 text-[var(--text-secondary)] hidden sm:inline">
+                  — {activeAnnouncement.summary}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setAnnouncementModalOpen(true)}
+              className="px-3 py-1 rounded-full bg-[var(--accent)]/20 hover:bg-[var(--accent)]/35 border border-[var(--accent)]/45 text-xs font-bold text-white transition cursor-pointer"
+            >
+              {lang === "tr" ? "Detayları Oku" : "Read More"}
+            </button>
+            <button
+              onClick={() => dismissAnnouncement(activeAnnouncement.slug)}
+              aria-label={lang === "tr" ? "Duyuruyu kapat" : "Dismiss announcement"}
+              className="p-1 rounded-full text-[var(--text-muted)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {!updateBannerDismissed &&
         (updates?.launcher.hasUpdate || (updates?.modUpdates.length ?? 0) > 0) && (
           <div className="shrink-0 px-4 py-2 bg-[#141A29] border-b border-[var(--accent)]/40 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -1357,6 +1413,70 @@ export function App() {
             </div>
           </div>
         )}
+
+      {announcementModalOpen && activeAnnouncement && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setAnnouncementModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl rounded-3xl bg-[#101624] border border-[var(--accent)]/40 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 bg-gradient-to-r from-[var(--accent)]/20 via-[#151B2B] to-[#101624] border-b border-white/[0.08] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--accent)] text-white font-label text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+                  <Megaphone className="w-3 h-3" />
+                  {lang === "tr" ? "DUYURU" : "ANNOUNCEMENT"}
+                </span>
+                <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                  {activeAnnouncement.publishedAt}
+                </span>
+              </div>
+              <button
+                onClick={() => setAnnouncementModalOpen(false)}
+                className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <h3 className="font-display font-black text-xl text-white leading-snug">
+                {activeAnnouncement.title}
+              </h3>
+              <div className="text-sm text-[var(--text-secondary)] leading-relaxed whitespace-pre-line">
+                {activeAnnouncement.body || activeAnnouncement.summary}
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-white/[0.02] border-t border-white/[0.06] flex items-center justify-between gap-3">
+              <button
+                onClick={() => {
+                  void api.openExternal(
+                    `https://fmredux.com/haberler/${activeAnnouncement.slug}`
+                  );
+                }}
+                className="text-xs font-semibold text-[var(--text-secondary)] hover:text-white transition cursor-pointer"
+              >
+                fmredux.com ↗
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => dismissAnnouncement(activeAnnouncement.slug)}
+                  className="px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-bold text-white transition cursor-pointer"
+                >
+                  {lang === "tr" ? "Bir Daha Gösterme" : "Don't Show Again"}
+                </button>
+                <button
+                  onClick={() => setAnnouncementModalOpen(false)}
+                  className="fmredux-launch-btn px-5 py-2 rounded-full text-white text-xs font-display font-bold cursor-pointer"
+                >
+                  {lang === "tr" ? "Tamam" : "Got It"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className="fixed bottom-12 right-5 z-50 max-w-lg px-4 py-3 rounded-xl bg-[var(--bg-surface-elevated)] border border-[var(--accent)] text-xs font-semibold text-[var(--text-primary)] shadow-2xl flex items-start gap-3 leading-relaxed">

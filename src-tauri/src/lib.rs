@@ -69,6 +69,7 @@ pub fn run() {
             commands::auth_get_session_cmd,
             commands::auth_login_cmd,
             commands::auth_register_cmd,
+            commands::auth_resend_verification_cmd,
             commands::auth_logout_cmd,
             commands::submit_creator_application_cmd,
             commands::submit_bug_report_cmd,

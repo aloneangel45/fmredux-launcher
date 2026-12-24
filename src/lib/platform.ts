@@ -62,7 +62,7 @@ export function getMacOsGuide(lang: string): MacOsGuideCopy {
       copyBtn: "Komutu Kopyala",
       copiedToast: "Steam komutu panoya kopyalandı: ./run_bepinex.sh %command%",
       gatekeeperHint:
-        "İlk açılışta Apple Gatekeeper uyarısı çıkarsa uygulamaya Sağ Tık → Aç yap.",
+        "İlk açılışta Apple Gatekeeper uyarısı çıkarsa Terminal'de: xattr -cr \"/Applications/FMRedux Launcher.app\" — grafik paketleri yalnızca FMReduxLibrary'de 1 kez tutulur, FM27 klasörüne 0 MB symlink (kısayol) konur.",
       gameNotFoundMac:
         "FM27 klasörü otomatik bulunamadı — 'Klasör Seç' ile fm.app dizinini gösterebilir veya sonra Ayarlar'dan seçebilirsin.",
       onboardingStepHint:
@@ -84,7 +84,7 @@ export function getMacOsGuide(lang: string): MacOsGuideCopy {
     copyBtn: "Copy Command",
     copiedToast: "Steam command copied: ./run_bepinex.sh %command%",
     gatekeeperHint:
-      "If Apple Gatekeeper warns on first launch, right-click the app and choose Open.",
+      "If Apple Gatekeeper warns on first launch, run in Terminal: xattr -cr \"/Applications/FMRedux Launcher.app\" — graphics packs are stored once in FMReduxLibrary and linked via 0 MB Unix symlink.",
     gameNotFoundMac:
       "FM27 folder was not detected automatically — click 'Select Folder' to locate fm.app or configure it later in Settings.",
     onboardingStepHint:

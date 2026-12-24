@@ -292,8 +292,17 @@ where
 }
 
 fn format_file_io_err(context: &str, src: &Path, dst: &Path, e: std::io::Error) -> String {
+    let dst_lower = dst.to_string_lossy().to_ascii_lowercase();
     if is_sharing_violation(&e) {
-        "OneDrive veya antivirüs Belgeler klasöründeki dosyayı kilitliyor. OneDrive eşitlemesini geçici duraklatıp tekrar deneyin."
+        if dst_lower.ends_with(".dll") || dst_lower.contains("bepinex") {
+            "Football Manager açık veya antivirüs oyun dosyasını kilitliyor. Oyunu tamamen kapatıp tekrar deneyin."
+                .to_string()
+        } else {
+            "OneDrive veya antivirüs Belgeler klasöründeki dosyayı kilitliyor. OneDrive eşitlemesini geçici duraklatıp tekrar deneyin."
+                .to_string()
+        }
+    } else if e.raw_os_error() == Some(5) {
+        "Windows Güvenliği (Denetimli Klasör Erişimi) veya antivirüs dosya yazmayı engelliyor. FMReduxLauncher.exe'ye izin verip tekrar deneyin."
             .to_string()
     } else {
         format!("{context} {:?} -> {:?}: {e}", src, dst)
@@ -423,7 +432,57 @@ pub fn take_snapshot(state: &mut LauncherState, reason: &str) -> String {
     id
 }
 
+/// Removes ghost/stale mod records whose `package_dir` no longer exists on disk
+/// (e.g., deleted by antivirus, external cleanup, or a legacy update) so a single missing
+/// folder can never block `sync_active_profile` for all other mods.
+/// Returns the list of pruned mod IDs.
+pub fn prune_missing_installed_mods(state: &mut LauncherState) -> Vec<String> {
+    let mut removed_ids: Vec<String> = Vec::new();
+    let mut changed = false;
+
+    for m in &mut state.installed_mods {
+        let before = m.versions.len();
+        m.versions.retain(|v| Path::new(&v.package_dir).is_dir());
+        if m.versions.len() != before {
+            changed = true;
+        }
+        if !m.versions.is_empty() && !m.versions.iter().any(|v| v.version == m.active_version) {
+            m.active_version = m.versions[0].version.clone();
+            changed = true;
+        }
+    }
+
+    state.installed_mods.retain(|m| {
+        if m.versions.is_empty() {
+            removed_ids.push(m.id.clone());
+            changed = true;
+            false
+        } else {
+            true
+        }
+    });
+
+    if !removed_ids.is_empty() {
+        for prof in &mut state.profiles {
+            prof.enabled_mods.retain(|id| !removed_ids.contains(id));
+        }
+        state
+            .pending_queue
+            .retain(|q| !removed_ids.contains(&q.mod_id));
+        state
+            .active_links
+            .retain(|l| !removed_ids.contains(&l.mod_id));
+    }
+
+    if changed {
+        let _ = state.save();
+    }
+    removed_ids
+}
+
 pub fn sync_active_profile(state: &mut LauncherState, reason: &str) -> Result<SyncResult, String> {
+    prune_missing_installed_mods(state);
+
     let game_dir = PathBuf::from(&state.game_dir);
     let lib_dir = PathBuf::from(&state.library_dir);
     let docs_dir = state.effective_fm_docs_dir();
@@ -918,5 +977,85 @@ mod tests {
         );
         assert!(mappings[0].0.is_dir());
         assert_eq!(mappings[0].1, "$docs/graphics/trophies/FMRedux_Trophy_Pack");
+    }
+
+    #[test]
+    fn prunes_missing_package_dirs_so_ghost_mod_never_blocks_sync() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("FM27");
+        let docs_dir = tmp.path().join("DocsFM27");
+        let lib_dir = tmp.path().join("FMReduxLibrary");
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::create_dir_all(&docs_dir).unwrap();
+
+        let valid_pkg = lib_dir.join("packages/mod.valid/1.0.0");
+        fs::create_dir_all(&valid_pkg).unwrap();
+        fs::write(valid_pkg.join("ok.dll"), b"DLL").unwrap();
+
+        let missing_pkg = lib_dir.join("packages/mod.ghost/1.0.0"); // intentionally NOT created
+
+        let mk = |id: &str, pkg: &Path, file: &str| InstalledMod {
+            id: id.into(),
+            name: id.into(),
+            author: "FMRedux".into(),
+            category: ModCategory::Plugin,
+            active_version: "1.0.0".into(),
+            versions: vec![InstalledModVersion {
+                version: "1.0.0".into(),
+                package_dir: pkg.to_string_lossy().to_string(),
+                manifest: ModManifest {
+                    schema: 1,
+                    id: id.into(),
+                    name: id.into(),
+                    summary: None,
+                    version: "1.0.0".into(),
+                    author: "FMRedux".into(),
+                    category: ModCategory::Plugin,
+                    game: GameCompat {
+                        fm: "27".into(),
+                        build_min: None,
+                        build_max: None,
+                    },
+                    requires: Default::default(),
+                    conflicts: vec![],
+                    install: vec![InstallRule {
+                        from: file.into(),
+                        to: format!("BepInEx/plugins/{id}/{file}"),
+                        overwrite: OverwriteMode::Always,
+                    }],
+                    config_file: None,
+                    config_schema: None,
+                    license: "MIT".into(),
+                    access: AccessTier::Public,
+                    contains_licensed_assets: false,
+                    executes_code: true,
+                    support_url: None,
+                    homepage_url: None,
+                    changelog: None,
+                    files: vec![],
+                    signature: None,
+                },
+                trust: TrustLevel::Verified,
+                installed_at: "2026-12-23T00:00:00Z".into(),
+            }],
+            auto_update: true,
+            support_url: None,
+            multi_fm_graphics: false,
+            enabled_targets: vec!["fm27".into()],
+        };
+
+        let mut st = LauncherState::new_default(&game_dir, &lib_dir);
+        st.user_docs_dir = Some(docs_dir.to_string_lossy().to_string());
+        st.installed_mods.push(mk("mod.ghost", &missing_pkg, "ghost.dll"));
+        st.installed_mods.push(mk("mod.valid", &valid_pkg, "ok.dll"));
+        st.active_profile_mut().unwrap().enabled_mods =
+            vec!["mod.ghost".into(), "mod.valid".into()];
+
+        let sync = sync_active_profile(&mut st, "test ghost prune")
+            .expect("sync must self-heal ghost mod instead of failing");
+        assert_eq!(sync.deployed_count, 1);
+        assert!(!st.installed_mods.iter().any(|m| m.id == "mod.ghost"));
+        assert!(st.installed_mods.iter().any(|m| m.id == "mod.valid"));
+        assert!(game_dir.join("BepInEx/plugins/mod.valid/ok.dll").is_file());
     }
 }

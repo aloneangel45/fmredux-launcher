@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Bug, ExternalLink, Eye, EyeOff, Lock, Mail, Minus, Rocket, ShieldCheck, Square, User, X } from "lucide-react";
+import { Bug, CheckCircle2, ExternalLink, Eye, EyeOff, Lock, Mail, Minus, Rocket, ShieldCheck, Square, User, X } from "lucide-react";
 import { APP_VERSION, api } from "../lib/tauri";
 import type { AuthSessionStatus, LanguageCode } from "../types";
 import type { Translation } from "../i18n/tr";
@@ -27,23 +27,46 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
   const [showPass, setShowPass] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingVerifyEmail, setPendingVerifyEmail] = useState<string | null>(null);
+  const [resendState, setResendState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+
+  const handleResend = async (targetEmail: string) => {
+    setResendState("sending");
+    try {
+      await api.resendVerification(targetEmail);
+      setResendState("sent");
+    } catch {
+      setResendState("error");
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setPendingVerifyEmail(null);
+    setResendState("idle");
     setBusy(true);
     try {
       const res =
         mode === "login"
           ? await api.login(email.trim(), password)
           : await api.register(displayName.trim(), email.trim(), password, lang);
+      if (res.verificationRequired) {
+        setPendingVerifyEmail(res.pendingEmail || email.trim());
+        setMode("login");
+        return;
+      }
       if (res.authenticated && res.user) {
         onAuthenticated(res);
       } else {
         setError(lang === "tr" ? "Kimlik doğrulama başarısız." : "Authentication failed.");
       }
     } catch (err) {
-      setError(String(err));
+      const msg = String(err);
+      if (msg.toLowerCase().includes("doğrulanmamış") || msg.toLowerCase().includes("not verified")) {
+        setPendingVerifyEmail(email.trim());
+      }
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -229,6 +252,39 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
                 </button>
               </div>
             </div>
+
+            {pendingVerifyEmail && (
+              <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-500/35 text-xs text-emerald-200 space-y-2">
+                <div className="flex items-start gap-2 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+                  <span>
+                    {lang === "tr"
+                      ? "Doğrulama bağlantısı e-postana gönderildi. Gelen kutundaki bağlantıya tıklayıp aşağıdan giriş yap."
+                      : "A verification link was sent to your email. Click the link in your inbox, then sign in below."}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-emerald-100/80 truncate">{pendingVerifyEmail}</span>
+                  <button
+                    type="button"
+                    disabled={resendState === "sending"}
+                    onClick={() => handleResend(pendingVerifyEmail)}
+                    className="px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-[11px] font-bold text-emerald-100 shrink-0 transition cursor-pointer disabled:opacity-50"
+                  >
+                    {resendState === "sending"
+                      ? lang === "tr" ? "Gönderiliyor..." : "Sending..."
+                      : resendState === "sent"
+                        ? lang === "tr" ? "Gönderildi!" : "Sent!"
+                        : lang === "tr" ? "Tekrar Gönder" : "Resend"}
+                  </button>
+                </div>
+                {resendState === "error" && (
+                  <p className="text-[11px] text-red-300">
+                    {lang === "tr" ? "Tekrar gönderilemedi. Birkaç dakika sonra dene." : "Could not resend email. Try again shortly."}
+                  </p>
+                )}
+              </div>
+            )}
 
             {error && (
               <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/35 text-xs font-semibold text-red-300">

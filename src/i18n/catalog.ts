@@ -130,6 +130,14 @@ export function localizeCatalogItem(item: CatalogItem, lang: LanguageCode | stri
 
 export function localizeNewsItem(item: NewsItem, lang: LanguageCode | string): NewsItem {
   if (lang === "tr") return item;
+  if (item.titleEn || item.summaryEn || item.bodyEn) {
+    return {
+      ...item,
+      title: item.titleEn || item.title,
+      summary: item.summaryEn || item.summary,
+      body: item.bodyEn || item.body,
+    };
+  }
   const ov = EN_NEWS[item.slug];
   if (!ov) return item;
   return { ...item, title: ov.title, summary: ov.summary };

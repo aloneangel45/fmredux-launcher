@@ -252,6 +252,10 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
                     let _ = fs::set_permissions(&dobby_path, p);
                 }
             }
+            let _ = std::process::Command::new("codesign")
+                .args(["--force", "--sign", "-"])
+                .arg(&dobby_path)
+                .output();
             let interop_path = core_dir.join("Il2CppInterop.Runtime.dll");
             atomic_write_bytes(&interop_path, MACOS_PATCHED_IL2CPP_INTEROP)?;
         }

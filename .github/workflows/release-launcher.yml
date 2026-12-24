@@ -161,16 +161,15 @@ jobs:
             target/aarch64-apple-darwin/release/fmredux-pack \
             target/x86_64-apple-darwin/release/fmredux-pack \
             -output target/universal-apple-darwin/release/fmredux-pack
+          chmod +x target/universal-apple-darwin/release/fmredux-pack
+          codesign --force --sign - target/universal-apple-darwin/release/fmredux-pack
 
-      - name: Build Tauri release & Universal macOS .dmg
+      - name: Build Tauri release & Universal macOS .app
         shell: bash
         run: |
-          pnpm tauri build --target universal-apple-darwin --bundles dmg || {
-            echo "Tauri bundle_dmg.sh failed on headless runner; falling back to --bundles app + hdiutil..."
-            pnpm tauri build --target universal-apple-darwin --bundles app
-          }
+          pnpm tauri build --target universal-apple-darwin --bundles app
 
-      - name: Stage macOS Universal .dmg artifact
+      - name: Ad-hoc sign Universal .app & package clean macOS .dmg
         shell: bash
         run: |
           VER=$(node -p "require('./package.json').version")
@@ -178,22 +177,29 @@ jobs:
           mkdir -p "$OUT"
           DMG_NAME="FMRedux_Launcher_${VER}_universal.dmg"
 
-          DMG=$(find src-tauri/target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name "*.dmg" 2>/dev/null | head -n 1 || true)
-          if [ -n "$DMG" ]; then
-            cp "$DMG" "$OUT/$DMG_NAME"
-          else
-            APP=$(find src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name "*.app" | head -n 1)
-            if [ -z "$APP" ]; then
-              echo "Universal .app not found" >&2
-              exit 1
-            fi
-            STAGE="dmg-stage"
-            rm -rf "$STAGE"
-            mkdir -p "$STAGE"
-            cp -R "$APP" "$STAGE/"
-            ln -s /Applications "$STAGE/Applications"
-            hdiutil create -volname "FMRedux Launcher" -srcfolder "$STAGE" -ov -format UDZO "$OUT/$DMG_NAME"
+          APP=$(find src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "Universal .app not found" >&2
+            exit 1
           fi
+
+          # Ensure helper binaries and embedded dylibs are executable & cleanly ad-hoc signed
+          # so Apple Silicon (arm64) never fails AMFI/code-signature checks after lipo merging.
+          if [ -f "$APP/Contents/MacOS/fmredux-pack" ]; then
+            chmod +x "$APP/Contents/MacOS/fmredux-pack"
+            codesign --force --sign - "$APP/Contents/MacOS/fmredux-pack"
+          fi
+          find "$APP/Contents" -type f -name "*.dylib" -exec chmod +x {} \; -exec codesign --force --sign - {} \;
+          xattr -cr "$APP"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          STAGE="dmg-stage"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          cp -R "$APP" "$STAGE/"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "FMRedux Launcher" -srcfolder "$STAGE" -ov -format UDZO "$OUT/$DMG_NAME"
 
           (cd "$OUT" && shasum -a 256 "$DMG_NAME" > SHA256SUMS-macos.txt)
           ls -lh "$OUT"
