@@ -15,6 +15,206 @@ export interface ReleaseEntry {
 
 export const LAUNCHER_CHANGELOG: ReleaseEntry[] = [
   {
+    version: "0.1.14",
+    date: "2026-12-30",
+    headlineTr: "Anlık Mod Geçişleri, VFS Yarış Koruması, Güvenlik Sıkılaştırması & Hız Optimizasyonu",
+    headlineEn: "Instant Mod Toggles, VFS Race Protection, Security Hardening & Speed Optimization",
+    items: [
+      {
+        titleTr: "Gecikmesiz (0 ms) Mod Tikleri & Seri VFS Kilidi",
+        titleEn: "Zero-Lag (0 ms) Mod Toggles & Serialized VFS Lock",
+        descTr:
+          "Her mod aç/kapa işleminde tüm diskleri ve harici grafik klasörlerini baştan tarayan darboğaz önbelleğe alındı; arayüz switchleri anında tepki verirken hızlı art arda tıklamalarda durum kaybını önleyen seri VFS kilidi eklendi.",
+        descEn:
+          "Cached heavy environment/external-mod rescans so toggles return in milliseconds, added instant optimistic switch feedback, and serialized VFS state mutations to eliminate rapid-click race conditions.",
+      },
+      {
+        titleTr: "Güvenlik, Lisans & Çakışma Korumaları",
+        titleEn: "Security, Licensing & Conflict Guards",
+        descTr:
+          "Özel sipariş .pak dosyaları için .fmredux.lic VFS eşleştirmesi eklendi, Türkçe ve İngilizce Spiker modları otomatik tekli seçim (mutual exclusion) korumasına alındı, SSRF özel IP engeli ve güncelleme kaynağı doğrulaması sıkılaştırıldı, telemetride FMRX kod / Ed25519 imza maskelemesi eklendi.",
+        descEn:
+          "Added automatic .fmredux.lic VFS deployment beside custom order .pak overlays, mutual exclusion between Turkish & English commentary, SSRF private-IP blocking, strict self-update origin validation, and telemetry redaction for FMRX codes and Ed25519 signatures.",
+      },
+      {
+        titleTr: "Daha Hızlı Açılış & Mağaza Bağlantı Düzeltmeleri",
+        titleEn: "Faster Startup & Store Link Fixes",
+        descTr:
+          "İkincil sekmeler ve modallar tembel yüklemeye (code-splitting) alındı; yönlendirme yapan eski bağlantılar doğrudan aktif Shopier / Patreon mağaza sayfalarına bağlandı ve süresi biten Shopier hatırlatıcısına doğrudan 'Kod Gir' butonu eklendi.",
+        descEn:
+          "Code-split secondary tabs and modals for faster startup, pointed redirecting store links directly to live Shopier / Patreon pages, and added a direct Redeem Code button to the expired Shopier reminder banner.",
+      },
+    ],
+  },
+  {
+    version: "0.1.13",
+    date: "2026-12-30",
+    headlineTr: "BepInEx %100 İndirme Çubuğu Donma Düzeltmesi",
+    headlineEn: "BepInEx 100% Progress Bar Freeze Fix",
+    items: [
+      {
+        titleTr: "BepInEx Kurulumu Sonrası İndirme Barı Otomatik Temizleme",
+        titleEn: "Automatic Progress Cleanup After BepInEx Installation",
+        descTr:
+          "Ayarlar veya Sağlık Doktoru üzerinden BepInEx 6 kurulduğunda kurulum bitse bile İndirmeler ekranında %100'de asılı kalan bepinex.core barı düzeltildi. Artık ZIP çıkarılırken 'Kuruluyor' aşaması görünür ve işlem bitince (veya hata alsa bile) bar anında temizlenir.",
+        descEn:
+          "Fixed the bepinex.core progress bar staying stuck at 100% in Downloads when installing BepInEx 6 from Settings or Health Doctor. Extraction now shows the Installing stage and automatically clears on completion or error.",
+      },
+      {
+        titleTr: "İndirme Kartı İyileştirmesi",
+        titleEn: "Download Card Polish",
+        descTr:
+          "İndirmeler ekranında ham bepinex.core etiketi yerine 'BepInEx 6 IL2CPP Altyapısı' gösterilir ve BepInEx / Launcher indirmelerinde işlevsiz Duraklat / İptal butonları gizlenir.",
+        descEn:
+          "Displays 'BepInEx 6 IL2CPP Framework' instead of raw bepinex.core and hides non-applicable Pause / Cancel buttons for BepInEx and Launcher transfers.",
+      },
+    ],
+  },
+  {
+    version: "0.1.12",
+    date: "2026-12-29",
+    headlineTr: "Tüm Yeni Modlar İçin Hızlı Kontroller, Atmosfer CFG Düzeltmesi & Club HUD Desteği",
+    headlineEn: "Quick Controls for All New Mods, Atmosphere CFG Path Fix & Club HUD Support",
+    items: [
+      {
+        titleTr: "3D Stadyum, Atmosfer, Spiker v7, Pitch & Club HUD Hızlı Kontrol Kartları",
+        titleEn: "Quick Control Cards for 3D Stadiums, Atmosphere, Commentary v7, Pitch & Club HUD",
+        descTr:
+          "3D Stadyumlar (LOD kalite, yarışma teması, 60–144 FPS kilidi, koreografi/LED), Süper Lig Atmosfer (ana ses profili, İstiklal Marşı, giriş 30s tam maç, F3 mikser), Spiker v7 (yayın temposu, TR/EN dil, altyazı gizleme), Real Pitch & Weather (Ctrl+F4 dahil kısayollar) ve Club HUD için tek tık hızlı kontroller eklendi.",
+        descEn:
+          "Added one-click quick controls for 3D Stadiums (LOD quality, competition theme, 60–144 FPS cap, choreo/LED), Süper Lig Atmosphere (master volume profile, National Anthem, 30s full-match intro, F3 mixer), Commentary v7 (tempo, language, subtitle hider), Real Pitch & Weather (including Ctrl+F4), and Club HUD.",
+      },
+      {
+        titleTr: "Süper Lig Atmosfer & Spiker .cfg Yol Düzeltmesi + Club HUD Katalog Desteği",
+        titleEn: "Süper Lig Atmosphere & Commentary .cfg Path Fix + Club HUD Catalog Support",
+        descTr:
+          "Süper Lig Atmosfer ön-kurulu .cfg yolu gerçek tr.fm27.superligatmosfer.cfg dosyasına bağlandı, Real Pitch & Weather JSON ayarları için sahte .cfg oluşturma kaldırıldı, Club HUD yerleşik katalog ve slug eşleşmesine eklendi.",
+        descEn:
+          "Fixed Süper Lig Atmosphere's preinstalled config path to tr.fm27.superligatmosfer.cfg, removed unused .cfg scaffolding for Real Pitch & Weather's JSON config, and registered Club HUD across the built-in catalog and slug resolver.",
+      },
+    ],
+  },
+  {
+    version: "0.1.11",
+    date: "2026-12-29",
+    headlineTr: "Modüler Süper Lig Skorbord Desteği, Hızlı Yayın Kontrolleri & Bağımlılık Koruması",
+    headlineEn: "Modular Süper Lig Scoreboard Support, Quick Broadcast Controls & Dependency Guard",
+    items: [
+      {
+        titleTr: "Modüler Süper Lig Skorbord (V0–V10) & TV Yayın Hızlı Kontrolleri",
+        titleEn: "Modular Süper Lig Scoreboard (V0–V10) & Broadcast Quick Controls",
+        descTr:
+          "Yeni fmredux.modular-scoreboard eklentisi için katalog, slug eşleşmesi, ön-kurulu mod algılama, V0–V10 yerleşim seçici, ölçek ayarları ve 5 canlı modül anahtarı eklendi. TV Yayın Paketi sayfasına 8 turnuva teması, sağ üst kanal logosu ve diğer sahalardan canlı gol haberleri kontrolleri getirildi.",
+        descEn:
+          "Added catalog entry, slug mapping, preinstalled detection, V0–V10 layout preset selector, scale presets, and 5 live module toggles for fmredux.modular-scoreboard. Upgraded Broadcast UI overview with 8-tournament theme selector, top-right channel bug picker, and live other-match goal alert toggles.",
+      },
+      {
+        titleTr: "Zorunlu Mod Bağımlılığı & Sağlık Doktoru Kontrolü",
+        titleEn: "Hard Mod Dependency Handling & Health Doctor Check",
+        descTr:
+          "Bir eklenti aktif edildiğinde kurulu bağımlı modlar otomatik açılır; bağımlı olunan mod kapatıldığında bağlı eklentiler güvenle devre dışı bırakılır. Sağlık Doktoru ve mod sayfası eksik veya eski sürüm köprülerini (ör. TV Yayın Paketi >= 5.4.0-beta.6) uyarıp tek tık yönlendirme sunar.",
+        descEn:
+          "Enabling an add-on auto-enables installed required dependencies, and disabling a required mod safely disables its dependents. Health Doctor and mod detail pages warn on missing or outdated bridge versions with one-click navigation.",
+      },
+      {
+        titleTr: "Güncel F1–F10 Oyun İçi Kısayol Rehberi & CFG Varsayılanları",
+        titleEn: "Updated F1–F10 In-Game Hotkeys Guide & CFG Defaults",
+        descTr:
+          "Oyun içi kısayollar penceresi tüm aktif modlarla (3D Stadyum F1, Çim & Hava F2/Shift+F2/F4, Atmosfer F3, TV Yayın F6–F8/Ctrl+F7/F8, Modüler Skorbord Ctrl+F9/Ctrl+Shift+F9, Spiker F9/0, Club HUD F10) güncellendi. Tüm yeni .cfg anahtarları için TR/EN etiketler ve kesin varsayılanlar eklendi.",
+        descEn:
+          "Updated the in-game hotkeys modal with all active mod shortcuts (F1–F10, Shift+F2, F4, Ctrl+F7/F8, Ctrl+F9, Ctrl+Shift+F9, 0) plus polished TR/EN .cfg labels and exact Plugin.cs defaults.",
+      },
+    ],
+  },
+  {
+    version: "0.1.10",
+    date: "2026-12-27",
+    headlineTr: "Cihaz Lisansı (.fmredux.lic) Ed25519 Doğrulama Düzeltmesi & Arka Plan Otomatik Yenileme",
+    headlineEn: "Device License (.fmredux.lic) Ed25519 Verification Fix & Automatic Background Refresh",
+    items: [
+      {
+        titleTr: "Alfabetik Kanonik Ed25519 Doğrulama & Otomatik Arka Plan Yenileme",
+        titleEn: "Alphabetical Canonical Ed25519 Verification & Automatic Background Refresh",
+        descTr:
+          "Sunucu imzalı .fmredux.lic dosyaları için alfabetik kanonik JSON Ed25519 imza doğrulaması eklendi. Steam'den direkt oyuna giren kullanıcılar için Launcher açılışında, oturum/abonelik yenilemesinde ve mod aktifleştirmede lisanslar 3 gün önceden arka planda otomatik yenilenir.",
+        descEn:
+          "Added alphabetical canonical JSON Ed25519 verification for server-signed .fmredux.lic files. Licenses now refresh automatically in the background (3 days before expiry) on launch, login, subscription refresh, and mod enable so direct Steam launches stay licensed.",
+      },
+      {
+        titleTr: "Özel Stadyum Eşleştirme Hızlı Seçim & Paket Koruması",
+        titleEn: "Stadium Mapping Quick-Fill & Package Identity Guard",
+        descTr:
+          "Stadyum Eşleştirme ekranına son maçtan okunan Ev Sahibi ClubID ve StadiumID için tek tık hızlı seçim çubuğu eklendi. Ayrıca güncelleme sırasında yanlış paket kimliği eşleşmeleri engellenir.",
+        descEn:
+          "Added one-click quick-fill buttons for the last match's Home ClubID and StadiumID inside Stadium Mapping, plus strict package manifest ID validation during updates.",
+      },
+    ],
+  },
+  {
+    version: "0.1.9",
+    date: "2026-12-27",
+    headlineTr: "Özel Stadyum Eşleştirme (Hot-Reload) & Harici Mod Öncelik Seçici",
+    headlineEn: "Custom Stadium Mapping (Hot-Reload) & External Mod Priority Selector",
+    items: [
+      {
+        titleTr: "Özel Stadyum Eşleştirme (custom_mappings.json)",
+        titleEn: "Custom Stadium Mapping (custom_mappings.json)",
+        descTr:
+          "FMRedux Süper Lig 3D Stadyum detayında ClubID/StadiumID eşleştirme, devre dışı kulüpler ve 4 stadyum (kadikoy, rams_park, tupras, papara_park) anahtarları oyunu kapatmadan atomik (UTF-8, BOMsuz) kaydedilir.",
+        descEn:
+          "Added ClubID/StadiumID mapping, disabled clubs, and per-venue toggles (kadikoy, rams_park, tupras, papara_park) inside the 3D Stadiums page with atomic UTF-8 hot-reload writes.",
+      },
+      {
+        titleTr: "Tigrotto / BassyBoy Harici Mod Öncelik Anahtarı",
+        titleEn: "Tigrotto / BassyBoy External Mod Priority Toggle",
+        descTr:
+          "tr.fmredux.stadiums.cfg içindeki [Compatibility] ExternalStadiumPriority ayarı (Önce FMRedux / Önce Harici Mod) doğrudan arayüzden tek tıkla değiştirilebilir.",
+        descEn:
+          "Switch [Compatibility] ExternalStadiumPriority in tr.fmredux.stadiums.cfg between FMReduxFirst and ExternalFirst in one click.",
+      },
+    ],
+  },
+  {
+    version: "0.1.8",
+    date: "2026-12-27",
+    headlineTr: "V2 Korumalı İndirme Düzeltmesi, Sınırsız Tam Hız, Tam Ekran Mağaza & Güncelleyici Zırhı",
+    headlineEn: "V2 Protected Download Fix, Uncapped Full Speed, Full-Page Store & Updater Armor",
+    items: [
+      {
+        titleTr: "V2 Korumalı Bilet İndirme (HTTP 401 Düzeltmesi) & Sınırsız Tam Hız",
+        titleEn: "V2 Protected Ticket Download (HTTP 401 Fix) & Uncapped Full Speed",
+        descTr:
+          "2 MB/s hız sınırı kaldırıldı; tüm modlar tam hızda iner. Beta ve erken erişim modlarının yeni fmredux.com bilet bağlantıları oturumla otomatik çözülür, R2 bağlantı süresi dolsa bile indirme kaldığı yerden devam eder.",
+        descEn:
+          "Removed the 2 MB/s speed cap so every mod downloads at full speed. Authenticated beta and early-access ticket links now resolve automatically and refresh expired R2 links without losing progress.",
+      },
+      {
+        titleTr: "Mod Silinmesini Engelleyen Kayıt Defteri Korumalı Güncelleyici",
+        titleEn: "Registry-Protected Updater Preserving Your Mod Library",
+        descTr:
+          "Eski sürümlerden güncellerken kayıt defteri kilitlenerek eski kaldırıcının FMReduxLibrary klasörünü silmesi tamamen engellendi; kurulum sonrası /P /UPDATE /R ile otomatik yeniden açılır.",
+        descEn:
+          "Upgrades from older versions now shield the uninstall entry so legacy uninstallers can never wipe FMReduxLibrary, relaunching automatically via /P /UPDATE /R.",
+      },
+      {
+        titleTr: "Tam Ekran Mağaza & 1 PC Cihaz Lisansı (.fmredux.lic)",
+        titleEn: "Full-Page Store & 1-PC Device License (.fmredux.lic)",
+        descTr:
+          "Ülke ve dile göre Shopier (TL) veya Patreon (USD) açan tam ekran Mağaza, 28 günlük erken erişim takvimi, otomatik .fmredux.lic kurulumu/yenileme ve Sağlık Doktoru lisans kontrolü eklendi.",
+        descEn:
+          "Added the full-page Store switching automatically between Shopier (TRY) and Patreon (USD), the 28-day early-access schedule, automatic .fmredux.lic sync/refresh, and Health Doctor license checks.",
+      },
+      {
+        titleTr: "Katalog & Başlangıç İyileştirmeleri",
+        titleEn: "Catalog & Startup Improvements",
+        descTr:
+          "FM24 Klasik Tema paketi tek kart altında birleştirildi (fm24-skin-pack) ve açılışta siyah komut penceresi çıkaran reg.exe çağrıları yerel kayıt defteri okumasıyla değiştirildi.",
+        descEn:
+          "Merged FM24 Classic Skin into a single catalog card (fm24-skin-pack) and replaced startup reg.exe subprocesses with native registry reads for zero flashing console windows.",
+      },
+    ],
+  },
+  {
     version: "0.1.7",
     date: "2026-12-19",
     headlineTr: "İndirme Duraklat/İptal, Sessiz Güncelleme, OneDrive Zırhı ve UI Cilası",
@@ -51,6 +251,14 @@ export const LAUNCHER_CHANGELOG: ReleaseEntry[] = [
           "Resmi FMRedux modları doğrulanmış rozetle işaretlendi, Menajer Fotoğrafı sekmesi FMRedux Manager Portrait içine taşındı ve Başlat butonu hizası düzeltildi.",
         descEn:
           "Official FMRedux mods now display verified trust badges, Manager Photo moved to FMRedux Manager Portrait, and split Play button alignment was fixed.",
+      },
+      {
+        titleTr: "Sadeleştirilmiş Ayarlar, Kısayol Rehberi ve Akıcı Arayüz",
+        titleEn: "Streamlined Settings, Hotkeys Guide & Non-Blocking UX",
+        descTr:
+          "Ayarlar 3 net sekmeye sadeleştirildi; Spiker, TV Yayın ve Real Name Fix kontrolleri doğrudan kendi mod sayfalarına alındı, Oyun İçi Kısayollar rehberi eklendi ve yerel dosya inceleme işlemleri arka plana taşındı.",
+        descEn:
+          "Simplified Settings into 3 crisp tabs, placed Spiker/Broadcast/Real Name Fix controls right inside their mod pages, added the In-Game Hotkeys guide, and moved heavy local inspection off the UI thread.",
       },
     ],
   },

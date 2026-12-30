@@ -68,8 +68,11 @@ pub fn compute_mod_file_mappings(
         .find(|v| v.version == installed.active_version)
         .ok_or_else(|| format!("Aktif sürüm bulunamadı: {}", installed.id))?;
     let pkg_dir = PathBuf::from(&ver.package_dir);
-    if !pkg_dir.exists() {
-        return Err(format!("Paket klasörü eksik: {}", ver.package_dir));
+    if !pkg_dir.is_dir() {
+        return Err(format!(
+            "Mod paket klasörü bulunamadı ({}). Lütfen modu yeniden indirin.",
+            installed.name
+        ));
     }
 
     let mut mappings = Vec::new();
@@ -128,6 +131,36 @@ pub fn compute_mod_file_mappings(
             }
         }
     }
+
+    // Automatically deploy device-bound `.fmredux.lic` beside every plugin DLL and
+    // BepInEx/plugins `.pak` custom overlay archive so toggle, profile switch, pending
+    // queue flush, and VFS repair always preserve licensing.
+    let lic_src = pkg_dir.join(crate::license::MOD_LICENSE_FILENAME);
+    if lic_src.is_file() {
+        let mut lic_parents: Vec<String> = Vec::new();
+        for (_, target_rel, _) in &mappings {
+            let lower = target_rel.to_ascii_lowercase();
+            let is_plugin_dll = !lower.starts_with("$docs/") && lower.ends_with(".dll");
+            let is_custom_pak = lower.starts_with("bepinex/plugins/") && lower.ends_with(".pak");
+            if is_plugin_dll || is_custom_pak {
+                if let Some((parent, _)) = target_rel.rsplit_once('/') {
+                    if !lic_parents.iter().any(|p| p.eq_ignore_ascii_case(parent)) {
+                        lic_parents.push(parent.to_string());
+                    }
+                }
+            }
+        }
+        for parent in lic_parents {
+            let lic_rel = format!("{parent}/{}", crate::license::MOD_LICENSE_FILENAME);
+            let exists_already = mappings
+                .iter()
+                .any(|(_, rel, _)| rel.eq_ignore_ascii_case(&lic_rel));
+            if !exists_already && validate_target_rel_path(&lic_rel).is_ok() {
+                mappings.push((lic_src.clone(), lic_rel, OverwriteMode::Always));
+            }
+        }
+    }
+
     Ok(mappings)
 }
 
@@ -792,6 +825,20 @@ mod tests {
             b"NEW_MOD_DLL"
         );
         assert!(st.active_profile().unwrap().enabled_mods.contains(&"test.mod".to_string()));
+
+        // Auto-deploy `.fmredux.lic` beside DLL on sync, remove on disable, re-link on enable
+        fs::write(pkg_dir.join(".fmredux.lic"), b"{\"schema\":1}").unwrap();
+        sync_active_profile(&mut st, "sync license").unwrap();
+        assert_eq!(
+            fs::read(game_dir.join("BepInEx/plugins/TestMod/.fmredux.lic")).unwrap(),
+            b"{\"schema\":1}"
+        );
+        st.active_profile_mut().unwrap().enabled_mods.clear();
+        sync_active_profile(&mut st, "disable with license").unwrap();
+        assert!(!game_dir.join("BepInEx/plugins/TestMod/.fmredux.lic").exists());
+        st.active_profile_mut().unwrap().enabled_mods.push("test.mod".into());
+        sync_active_profile(&mut st, "re-enable with license").unwrap();
+        assert!(game_dir.join("BepInEx/plugins/TestMod/.fmredux.lic").is_file());
     }
 
     #[test]
@@ -1057,5 +1104,78 @@ mod tests {
         assert!(!st.installed_mods.iter().any(|m| m.id == "mod.ghost"));
         assert!(st.installed_mods.iter().any(|m| m.id == "mod.valid"));
         assert!(game_dir.join("BepInEx/plugins/mod.valid/ok.dll").is_file());
+    }
+
+    #[test]
+    fn deploys_license_beside_custom_pak_overlays_and_reports_missing_pkg_dir() {
+        let tmp = tempdir().unwrap();
+        let pkg = tmp.path().join("pkg_custom");
+        fs::create_dir_all(&pkg).unwrap();
+        let pak = pkg.join("custom_voice.pak");
+        fs::write(&pak, b"pak-bytes").unwrap();
+        let lic = pkg.join(crate::license::MOD_LICENSE_FILENAME);
+        fs::write(&lic, br#"{"schema":1}"#).unwrap();
+
+        let make_mod = |pkg_dir: &Path| InstalledMod {
+            id: "fmredux.custom-ord-1".into(),
+            name: "Özel Ses".into(),
+            author: "FMRedux".into(),
+            category: ModCategory::Plugin,
+            active_version: "1.0.0".into(),
+            versions: vec![InstalledModVersion {
+                version: "1.0.0".into(),
+                package_dir: pkg_dir.to_string_lossy().to_string(),
+                manifest: ModManifest {
+                    schema: 1,
+                    id: "fmredux.custom-ord-1".into(),
+                    name: "Özel Ses".into(),
+                    summary: None,
+                    version: "1.0.0".into(),
+                    author: "FMRedux".into(),
+                    category: ModCategory::Plugin,
+                    game: GameCompat {
+                        fm: "27".into(),
+                        build_min: None,
+                        build_max: None,
+                    },
+                    requires: Default::default(),
+                    conflicts: vec![],
+                    install: vec![InstallRule {
+                        from: "custom_voice.pak".into(),
+                        to: "BepInEx/plugins/FMReduxCustom/ORD-1/custom_voice.pak".into(),
+                        overwrite: OverwriteMode::Always,
+                    }],
+                    config_file: None,
+                    config_schema: None,
+                    license: "Proprietary".into(),
+                    access: AccessTier::EarlyAccess,
+                    contains_licensed_assets: false,
+                    executes_code: false,
+                    support_url: None,
+                    homepage_url: None,
+                    changelog: None,
+                    files: vec![],
+                    signature: None,
+                },
+                trust: TrustLevel::Verified,
+                installed_at: "2026-12-30T00:00:00Z".into(),
+            }],
+            auto_update: false,
+            support_url: None,
+            multi_fm_graphics: false,
+            enabled_targets: vec!["fm27".into()],
+        };
+
+        let mappings = compute_mod_file_mappings(&make_mod(&pkg)).unwrap();
+        assert!(
+            mappings.iter().any(|(_, rel, _)| {
+                rel.eq_ignore_ascii_case("BepInEx/plugins/FMReduxCustom/ORD-1/.fmredux.lic")
+            }),
+            "expected .fmredux.lic beside custom .pak, got: {mappings:?}"
+        );
+
+        let missing = tmp.path().join("missing_pkg");
+        let err = compute_mod_file_mappings(&make_mod(&missing)).unwrap_err();
+        assert!(err.contains("yeniden indirin"), "unexpected error: {err}");
     }
 }

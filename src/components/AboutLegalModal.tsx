@@ -6,14 +6,21 @@ import type { Translation } from "../i18n/tr";
 
 interface AboutLegalModalProps {
   t: Translation;
+  initialTab?: keyof LegalDocsBundle;
   onClose: () => void;
 }
 
-export const AboutLegalModal: React.FC<AboutLegalModalProps> = ({ t, onClose }) => {
+export const AboutLegalModal: React.FC<AboutLegalModalProps> = ({
+  t,
+  initialTab = "terms",
+  onClose,
+}) => {
   const [docs, setDocs] = useState<LegalDocsBundle | null>(null);
-  const [active, setActive] = useState<"license" | "disclaimer" | "privacy" | "thirdParty">(
-    "disclaimer"
-  );
+  const [active, setActive] = useState<keyof LegalDocsBundle>(initialTab);
+
+  useEffect(() => {
+    setActive(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     api.getLegalDocs().then(setDocs).catch(() => {});
@@ -25,9 +32,10 @@ export const AboutLegalModal: React.FC<AboutLegalModalProps> = ({ t, onClose }) 
   }, [onClose]);
 
   const tabs: Array<{ id: keyof LegalDocsBundle; label: string }> = [
+    { id: "terms", label: t.about.tabTerms },
     { id: "disclaimer", label: t.about.tabDisclaimer },
-    { id: "license", label: t.about.tabLicense },
     { id: "privacy", label: t.about.tabPrivacy },
+    { id: "license", label: t.about.tabLicense },
     { id: "thirdParty", label: t.about.tabThirdParty },
   ];
 
@@ -36,7 +44,7 @@ export const AboutLegalModal: React.FC<AboutLegalModalProps> = ({ t, onClose }) 
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-6"
     >
       <div className="surface-card rounded-[26px] w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden border border-white/10 shadow-[0_32px_80px_-20px_rgba(0,0,0,0.85)]">
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.06] bg-[#070A12]">

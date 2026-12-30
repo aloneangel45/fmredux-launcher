@@ -376,6 +376,7 @@ export const ja: Translation = {
     versionLabel: "バージョン",
     tabDisclaimer: "免責事項 (SEGA/SI)",
     tabLicense: "MIT ライセンス",
+    tabTerms: "利用規約・返金ポリシー",
     tabPrivacy: "プライバシー",
     tabThirdParty: "サードパーティライセンス",
     loading: "読み込み中...",

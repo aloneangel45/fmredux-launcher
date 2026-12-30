@@ -376,6 +376,7 @@ export const id: Translation = {
     versionLabel: "Versi",
     tabDisclaimer: "Penafian Hukum (SEGA/SI)",
     tabLicense: "Lisensi MIT",
+    tabTerms: "Syarat & Kebijakan Pengembalian",
     tabPrivacy: "Privasi",
     tabThirdParty: "Lisensi Pihak Ketiga",
     loading: "Memuat...",

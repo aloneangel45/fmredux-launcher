@@ -153,6 +153,8 @@ pub struct LauncherSettings {
     pub auto_save_backup_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_showcase_id: Option<String>,
 }
 
 impl Default for LauncherSettings {
@@ -170,6 +172,7 @@ impl Default for LauncherSettings {
             beta_channel_enabled: true,
             auto_save_backup_enabled: true,
             last_seen_version: None,
+            last_seen_showcase_id: None,
         }
     }
 }
@@ -347,6 +350,18 @@ impl LauncherState {
                         if st.library_dir.trim().is_empty() && !library_dir.as_os_str().is_empty() {
                             st.library_dir = library_dir.to_string_lossy().to_string();
                             dirty = true;
+                        }
+                        match crate::security::validate_trusted_api_base_url(&st.settings.api_base_url) {
+                            Ok(norm) => {
+                                if st.settings.api_base_url != norm {
+                                    st.settings.api_base_url = norm;
+                                    dirty = true;
+                                }
+                            }
+                            Err(_) => {
+                                st.settings.api_base_url = "https://fmredux.com".into();
+                                dirty = true;
+                            }
                         }
                         for m in &mut st.installed_mods {
                             let expected_multi = is_multi_fm_graphics_mod(&m.id, &m.category);

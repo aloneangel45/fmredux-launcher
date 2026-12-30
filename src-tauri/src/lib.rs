@@ -9,9 +9,12 @@ pub mod external_mods;
 pub mod fmrpack;
 pub mod game_detect;
 pub mod installer;
+pub mod license;
 pub mod manager_photo;
 pub mod manifest;
 pub mod security;
+pub mod showcase;
+pub mod stadium_mappings;
 pub mod state;
 pub mod telemetry;
 pub mod updater;
@@ -71,18 +74,27 @@ pub fn run() {
             commands::auth_register_cmd,
             commands::auth_resend_verification_cmd,
             commands::auth_logout_cmd,
+            commands::detect_user_country_cmd,
+            commands::get_entitlements_cmd,
+            commands::redeem_pro_code_cmd,
+            commands::resolve_mod_download_url_cmd,
+            commands::fetch_and_write_mod_license_cmd,
+            commands::get_my_custom_orders_cmd,
+            commands::install_custom_order_cmd,
             commands::submit_creator_application_cmd,
             commands::submit_bug_report_cmd,
             commands::open_folder_cmd,
             commands::open_external_url_cmd,
             commands::save_settings_cmd,
             commands::fetch_news_cmd,
+            commands::fetch_showcase_cmd,
             commands::check_updates_cmd,
             commands::apply_launcher_update_cmd,
             commands::run_diagnostics_cmd,
             commands::repair_vfs_cmd,
             commands::clear_fm_cache_cmd,
             commands::export_support_log_bundle_cmd,
+            commands::upload_diagnostics_telemetry_cmd,
             commands::get_legal_docs_cmd,
             commands::apply_performance_profile_cmd,
             commands::set_commentator_mode_cmd,
@@ -97,6 +109,10 @@ pub fn run() {
             commands::remove_manager_photo_cmd,
             commands::pause_mod_download_cmd,
             commands::cancel_mod_download_cmd,
+            commands::get_stadium_mappings,
+            commands::save_stadium_mappings,
+            commands::reset_stadium_mappings,
+            commands::set_external_stadium_priority,
         ])
         .run(tauri::generate_context!())
         .expect("error while running FMRedux Launcher");

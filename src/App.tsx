@@ -1,33 +1,78 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { APP_VERSION, api } from "./lib/tauri";
 import { getTranslation, isRtlLanguage, normalizeLanguage } from "./i18n";
 import { localizeCatalogItem, localizeNewsItem } from "./i18n/catalog";
+import { DEFAULT_SHOWCASE, mergeShowcaseIntoCatalog } from "./data/showcase";
+import {
+  evaluateShopierExpiryReminder,
+  formatLocalDayKey,
+  isMacOS,
+  readShopierExpiryDismiss,
+  writeShopierExpiryDismiss,
+  type ShopierExpiryDismissState,
+} from "./lib/platform";
 import type {
   AuthSessionStatus,
+  AutoSaveBackupEntry,
   BootstrapResponse,
   CatalogItem,
+  CustomOrderItem,
   DownloadProgress,
   LanguageCode,
+  LegalDocsBundle,
   NavTab,
   NewsItem,
+  ShowcaseManifest,
   UpdateReport,
+  UserEntitlements,
 } from "./types";
 import { AuthGateView } from "./components/AuthGateView";
 import { SteamTopBar } from "./components/SteamTopBar";
 import { SteamFooterBar } from "./components/SteamFooterBar";
 import { SteamLibraryView } from "./components/SteamLibraryView";
-import { SteamStoreView } from "./components/SteamStoreView";
-import { DownloadsView } from "./components/DownloadsView";
-import { ProfilesView } from "./components/ProfilesView";
-import { CommunityView } from "./components/CommunityView";
-import { SettingsView } from "./components/SettingsView";
+import type { SettingsCategory } from "./components/SettingsView";
 import { DllSecurityModal } from "./components/DllSecurityModal";
-import { OnboardingModal } from "./components/OnboardingModal";
-import { DiagnosticsModal } from "./components/DiagnosticsModal";
-import { AboutLegalModal } from "./components/AboutLegalModal";
-import { BugReportModal } from "./components/BugReportModal";
-import { WhatsNewModal } from "./components/WhatsNewModal";
-import { Megaphone, Rocket, UploadCloud, X } from "lucide-react";
+import { Clock, ExternalLink, KeyRound, Megaphone, Rocket, UploadCloud, X } from "lucide-react";
+
+const SteamStoreView = lazy(() =>
+  import("./components/SteamStoreView").then((m) => ({ default: m.SteamStoreView }))
+);
+const DownloadsView = lazy(() =>
+  import("./components/DownloadsView").then((m) => ({ default: m.DownloadsView }))
+);
+const ProfilesView = lazy(() =>
+  import("./components/ProfilesView").then((m) => ({ default: m.ProfilesView }))
+);
+const CommunityView = lazy(() =>
+  import("./components/CommunityView").then((m) => ({ default: m.CommunityView }))
+);
+const SettingsView = lazy(() =>
+  import("./components/SettingsView").then((m) => ({ default: m.SettingsView }))
+);
+const OnboardingModal = lazy(() =>
+  import("./components/OnboardingModal").then((m) => ({ default: m.OnboardingModal }))
+);
+const DiagnosticsModal = lazy(() =>
+  import("./components/DiagnosticsModal").then((m) => ({ default: m.DiagnosticsModal }))
+);
+const HotkeysModal = lazy(() =>
+  import("./components/HotkeysModal").then((m) => ({ default: m.HotkeysModal }))
+);
+const RedeemCodeModal = lazy(() =>
+  import("./components/RedeemCodeModal").then((m) => ({ default: m.RedeemCodeModal }))
+);
+const AboutLegalModal = lazy(() =>
+  import("./components/AboutLegalModal").then((m) => ({ default: m.AboutLegalModal }))
+);
+const BugReportModal = lazy(() =>
+  import("./components/BugReportModal").then((m) => ({ default: m.BugReportModal }))
+);
+const WhatsNewModal = lazy(() =>
+  import("./components/WhatsNewModal").then((m) => ({ default: m.WhatsNewModal }))
+);
+const LaunchShowcaseModal = lazy(() =>
+  import("./components/LaunchShowcaseModal").then((m) => ({ default: m.LaunchShowcaseModal }))
+);
 
 export function App() {
   const [auth, setAuth] = useState<AuthSessionStatus | null>(null);
@@ -42,18 +87,47 @@ export function App() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
   const [installQueue, setInstallQueue] = useState<CatalogItem[]>([]);
+  const [optimisticToggles, setOptimisticToggles] = useState<Record<string, boolean>>({});
+  const [optimisticExtToggles, setOptimisticExtToggles] = useState<Record<string, boolean>>({});
+  const toggleChainRef = useRef<Promise<void>>(Promise.resolve());
+  const toggleSeqRef = useRef<Record<string, number>>({});
+  const extToggleSeqRef = useRef<Record<string, number>>({});
   const installQueueRef = useRef<CatalogItem[]>([]);
+  const queuedUpdateIdsRef = useRef<Set<string>>(new Set());
   const installBusyRef = useRef(false);
   const activeInstallIdRef = useRef<string | null>(null);
   const tabRef = useRef<NavTab>("library");
+  const bootRef = useRef<BootstrapResponse | null>(null);
+  bootRef.current = boot;
 
   const [diagOpen, setDiagOpen] = useState(false);
+  const [hotkeysOpen, setHotkeysOpen] = useState(false);
+  const [redeemOpen, setRedeemOpen] = useState(false);
+  const [detectedCountry, setDetectedCountry] = useState<string>("");
+  const [entitlements, setEntitlements] = useState<UserEntitlements | null>(null);
+  const [customOrders, setCustomOrders] = useState<CustomOrderItem[]>([]);
+  const [settingsSection, setSettingsSection] = useState<SettingsCategory>("general");
+  const [autoBackups, setAutoBackups] = useState<AutoSaveBackupEntry[]>([]);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [aboutTab, setAboutTab] = useState<keyof LegalDocsBundle>("terms");
   const [bugOpen, setBugOpen] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState<{ open: boolean; justUpdated: boolean }>({
     open: false,
     justUpdated: false,
   });
+  const [showcase, setShowcase] = useState<ShowcaseManifest>(DEFAULT_SHOWCASE);
+  const [showcaseState, setShowcaseState] = useState<{ open: boolean; initialIndex: number }>({
+    open: false,
+    initialIndex: 0,
+  });
+  const [seenShowcaseLocal, setSeenShowcaseLocal] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem("fmredux_seen_showcase_id") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const autoPopupCheckedRef = useRef<string>("");
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const [dismissedAnnouncementSlug, setDismissedAnnouncementSlug] = useState<string>(() => {
     try {
@@ -62,6 +136,9 @@ export function App() {
       return "";
     }
   });
+  const [shopierExpiryDismiss, setShopierExpiryDismiss] = useState<ShopierExpiryDismissState | null>(
+    () => readShopierExpiryDismiss()
+  );
   const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
   const [updatingSelf, setUpdatingSelf] = useState(false);
   const [windowDragHover, setWindowDragHover] = useState(false);
@@ -111,7 +188,72 @@ export function App() {
   const announcedModsRef = useRef<string>("");
   const autoUpdateAttemptedRef = useRef<string | null>(null);
 
+  const refreshCustomOrders = async () => {
+    try {
+      const list = await api.getMyCustomOrders();
+      setCustomOrders(list);
+    } catch {
+      // ignore offline or pre-deploy 404
+    }
+  };
+
+  const refreshEntitlements = () => {
+    api.getEntitlements().then(setEntitlements).catch(() => {});
+    void refreshCustomOrders();
+  };
+
+  const handleInstallCustomOrder = async (order: CustomOrderItem) => {
+    if (!order.downloadEndpoint) {
+      showToast(
+        lang === "tr"
+          ? "Bu sipariş henüz teslimata hazır değil."
+          : "This order is not ready for download yet."
+      );
+      return;
+    }
+    if (installBusyRef.current) {
+      showToast(
+        lang === "tr"
+          ? "Başka bir indirme devam ediyor; bitince özel paketini kurabilirsin."
+          : "Another download is currently active; wait for it to finish."
+      );
+      return;
+    }
+    const modId = order.modId ?? `fmredux.custom-${order.orderRef.toLowerCase()}`;
+    installBusyRef.current = true;
+    activeInstallIdRef.current = modId;
+    setBusyId(modId);
+    try {
+      const { installed, boot: nextBoot } = await api.installCustomOrder(
+        order.orderRef,
+        modId,
+        order.downloadEndpoint,
+        order.requiresLicense ? order.licenseEndpoint : null,
+        order.sha256
+      );
+      setBoot(nextBoot);
+      setProgress(null);
+      setSelectedModId(installed.id);
+      navigate("library");
+      showToast(
+        lang === "tr"
+          ? `${order.title} kuruldu ve 1 PC lisansınla aktif edildi!`
+          : `${order.title} installed and activated with your 1-PC license!`
+      );
+    } catch (e) {
+      setProgress(null);
+      showToast(`${order.title}: ${String(e)}`);
+    } finally {
+      installBusyRef.current = false;
+      activeInstallIdRef.current = null;
+      setBusyId(null);
+      setProgress(null);
+    }
+  };
+
   const refreshUpdates = async () => {
+    api.getCatalog().then(setRawCatalog).catch(() => {});
+    refreshEntitlements();
     try {
       const rep = await api.checkUpdates();
       setUpdates(rep);
@@ -184,6 +326,7 @@ export function App() {
         api
           .triggerAutoSaveBackup()
           .then((entry) => {
+            void api.listAutoSaveBackups().then(setAutoBackups).catch(() => {});
             if (entry) {
               const mb = (entry.sizeBytes / (1024 * 1024)).toFixed(1);
               showToast(
@@ -198,6 +341,11 @@ export function App() {
       return () => clearTimeout(timer);
     }
   }, [boot?.fmRunning, boot?.state.settings.autoSaveBackupEnabled, lang]);
+
+  useEffect(() => {
+    if (!boot?.state.libraryDir) return;
+    api.listAutoSaveBackups().then(setAutoBackups).catch(() => {});
+  }, [boot?.state.libraryDir]);
 
   const refreshAuthSession = async (manual = false) => {
     try {
@@ -227,12 +375,21 @@ export function App() {
     api.getBootstrap().then(setBoot).catch((e) => showToast(String(e)));
     api.getCatalog().then(setRawCatalog).catch(() => {});
     api.fetchNews().then(setRawNews).catch(() => {});
+    api.detectUserCountry().then(setDetectedCountry).catch(() => {});
     refreshUpdates();
 
     let unlisten: (() => void) | undefined;
-    api.listenDownloadProgress((ev) => setProgress(ev)).then((fn) => {
-      unlisten = fn;
-    });
+    api
+      .listenDownloadProgress((ev) => {
+        if (ev.stage === "done") {
+          setProgress((cur) => (cur?.modId === ev.modId ? null : cur));
+        } else {
+          setProgress(ev);
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      });
 
     let unlistenDrop: (() => void) | undefined;
     api
@@ -324,29 +481,73 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!announcementModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAnnouncementModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [announcementModalOpen]);
+
+  useEffect(() => {
     if (!auth?.authenticated) return;
     api.getCatalog().then(setRawCatalog).catch(() => {});
+    api
+      .fetchShowcase()
+      .then((remote) => {
+        if (remote && remote.slides.length > 0) setShowcase(remote);
+      })
+      .catch(() => {});
+    refreshEntitlements();
     void refreshUpdates();
   }, [auth?.authenticated, auth?.user?.role, boot?.state.settings.betaChannelEnabled]);
 
   useEffect(() => {
-    if (
-      auth?.authenticated &&
-      boot?.state.settings.onboardingCompleted &&
-      boot.state.settings.lastSeenVersion !== APP_VERSION
-    ) {
+    if (!auth?.authenticated || !boot?.state.settings.onboardingCompleted) return;
+    const seenShowcaseId = boot.state.settings.lastSeenShowcaseId || seenShowcaseLocal;
+    const key = `${showcase.campaignId}:${APP_VERSION}`;
+    if (autoPopupCheckedRef.current === key) return;
+    autoPopupCheckedRef.current = key;
+
+    if (seenShowcaseId !== showcase.campaignId) {
+      setShowcaseState({ open: true, initialIndex: 0 });
+    } else if (boot.state.settings.lastSeenVersion !== APP_VERSION) {
       setWhatsNewOpen({ open: true, justUpdated: true });
     }
   }, [
     auth?.authenticated,
     boot?.state.settings.onboardingCompleted,
+    boot?.state.settings.lastSeenShowcaseId,
     boot?.state.settings.lastSeenVersion,
+    seenShowcaseLocal,
+    showcase.campaignId,
   ]);
 
-  const catalog = useMemo(
-    () => rawCatalog.map((item) => localizeCatalogItem(item, lang)),
-    [rawCatalog, lang]
-  );
+  const catalog = useMemo(() => {
+    const localized = rawCatalog.map((item) => localizeCatalogItem(item, lang));
+    return mergeShowcaseIntoCatalog(localized, showcase, lang);
+  }, [rawCatalog, showcase, lang]);
+
+  const markShowcaseSeen = () => {
+    setSeenShowcaseLocal(showcase.campaignId);
+    try {
+      window.localStorage.setItem("fmredux_seen_showcase_id", showcase.campaignId);
+    } catch {}
+    if (
+      boot &&
+      (boot.state.settings.lastSeenShowcaseId !== showcase.campaignId ||
+        boot.state.settings.lastSeenVersion !== APP_VERSION)
+    ) {
+      api
+        .saveSettings({
+          ...boot.state.settings,
+          lastSeenShowcaseId: showcase.campaignId,
+          lastSeenVersion: APP_VERSION,
+        })
+        .then(setBoot)
+        .catch(() => {});
+    }
+  };
   const news = useMemo(
     () => rawNews.map((item) => localizeNewsItem(item, lang)),
     [rawNews, lang]
@@ -379,6 +580,49 @@ export function App() {
     }
   };
 
+  const effectiveBootMemo = useMemo<BootstrapResponse | null>(() => {
+    if (!boot) return null;
+    const hasModOpt = Object.keys(optimisticToggles).length > 0;
+    const hasExtOpt = Object.keys(optimisticExtToggles).length > 0;
+    if (!hasModOpt && !hasExtOpt) return boot;
+
+    const profiles = hasModOpt
+      ? boot.state.profiles.map((p) => {
+          if (p.id !== boot.state.activeProfileId) return p;
+          const set = new Set(p.enabledMods);
+          for (const [id, val] of Object.entries(optimisticToggles)) {
+            if (val) set.add(id);
+            else set.delete(id);
+          }
+          return { ...p, enabledMods: Array.from(set) };
+        })
+      : boot.state.profiles;
+
+    const externalMods = hasExtOpt
+      ? boot.externalMods.map((ext) => {
+          const extKey = `${ext.kind}:${ext.targets.join("|")}`;
+          if (!(extKey in optimisticExtToggles)) return ext;
+          const nextEnabled = optimisticExtToggles[extKey];
+          return {
+            ...ext,
+            enabled: nextEnabled,
+            activeCount: nextEnabled ? ext.totalCount : 0,
+          };
+        })
+      : boot.externalMods;
+
+    return {
+      ...boot,
+      state: hasModOpt ? { ...boot.state, profiles } : boot.state,
+      externalMods,
+    };
+  }, [boot, optimisticToggles, optimisticExtToggles]);
+
+  const shopierExpiryReminder = useMemo(
+    () => evaluateShopierExpiryReminder(entitlements, Date.now(), shopierExpiryDismiss),
+    [entitlements, shopierExpiryDismiss]
+  );
+
   if (!boot || !auth) {
     return (
       <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#080B10] text-white gap-4">
@@ -390,9 +634,11 @@ export function App() {
 
   const diagnosticsSummaryText = [
     `Launcher: v${APP_VERSION}`,
+    `OS: ${isMacOS() ? "macOS" : "Windows"}`,
+    `Tier: ${entitlements?.planTier ?? "free"}`,
     `Screen: ${auth.authenticated ? tab : "authGate"}`,
     `FMRunning: ${boot.fmRunning}`,
-    `BepInEx: ${boot.bepinex.installed} (conflict=${boot.bepinex.proxyConflict})`,
+    `BepInEx: ${boot.bepinex.installed} (proxy=${boot.bepinex.proxyType ?? "none"}, conflict=${boot.bepinex.proxyConflict})`,
     `InstalledMods: ${boot.state.installedMods.length}`,
     `ExternalMods: ${boot.externalMods?.length ?? 0}`,
   ].join(" | ");
@@ -405,8 +651,13 @@ export function App() {
           lang={lang}
           onSelectLang={selectLanguage}
           onOpenBugReport={() => setBugOpen(true)}
+          onOpenLegal={(legalTab) => {
+            setAboutTab(legalTab);
+            setAboutOpen(true);
+          }}
           onAuthenticated={(status) => {
             setAuth(status);
+            refreshEntitlements();
             if (status.user) {
               showToast(
                 status.user.emailVerified
@@ -416,6 +667,13 @@ export function App() {
             }
           }}
         />
+        {aboutOpen && (
+          <AboutLegalModal
+            t={t}
+            initialTab={aboutTab}
+            onClose={() => setAboutOpen(false)}
+          />
+        )}
         {bugOpen && (
           <BugReportModal
             t={t}
@@ -517,6 +775,8 @@ export function App() {
       await api.logout();
     } finally {
       setAuth({ authenticated: false, offlineCached: false, user: null });
+      setEntitlements(null);
+      setCustomOrders([]);
       showToast(t.auth.signedOutToast);
     }
   };
@@ -530,6 +790,94 @@ export function App() {
       showToast(String(e));
     }
   };
+
+  const openSettingsSection = (section: SettingsCategory) => {
+    setSettingsSection(section);
+    navigate("settings");
+  };
+
+  const handleClearFmCache = async () => {
+    try {
+      const res = await api.clearFmCache();
+      showToast(
+        res.removedFiles > 0
+          ? lang === "tr"
+            ? `FM grafik önbelleği temizlendi (${res.removedFiles} dosya). Oyunu açtığında grafikler yenilenecek.`
+            : `Graphics cache cleared (${res.removedFiles} files). Restart FM to reload graphics.`
+          : lang === "tr"
+            ? "FM grafik önbelleği zaten temiz."
+            : "FM graphics cache is already clean."
+      );
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
+  const handleTriggerAutoSaveBackup = async () => {
+    try {
+      const entry = await api.triggerAutoSaveBackup();
+      const list = await api.listAutoSaveBackups().catch(() => autoBackups);
+      setAutoBackups(list);
+      showToast(
+        entry
+          ? lang === "tr"
+            ? `Kariyer yedeklendi: ${entry.careerName}`
+            : `Career backed up: ${entry.careerName}`
+          : lang === "tr"
+            ? "Son kariyer zaten güncel yedekte."
+            : "Latest career is already backed up."
+      );
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
+  const handleInstallGraphicsZip = async (kind: "kits" | "faces" | "logos") => {
+    const picked = await api.pickModSource(false);
+    if (!picked) return;
+    try {
+      const msg = await api.installGraphicsPack(picked, kind);
+      showToast(msg);
+      const updated = await api.getBootstrap();
+      setBoot(updated);
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
+  const handleFixBepInExProxy = async () => {
+    setBusyId("bep");
+    try {
+      await api.fixBepInExProxy();
+      const updated = await api.getBootstrap();
+      setBoot(updated);
+      showToast(t.diagnostics.fixedProxyToast);
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      setBusyId((cur) => (cur === "bep" ? null : cur));
+    }
+  };
+
+  const handleEnableDoorstop = async () => {
+    setBusyId("bep");
+    try {
+      await api.enableDoorstop();
+      const updated = await api.getBootstrap();
+      setBoot(updated);
+      showToast(t.diagnostics.enabledDoorstopToast);
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      setBusyId((cur) => (cur === "bep" ? null : cur));
+    }
+  };
+
+  const activeLaunchGameLabel =
+    boot.launchableGames?.find((g) => g.id === boot.state.activeLaunchGameId)?.label ??
+    boot.launchableGames?.find((g) => g.id === "fm27")?.label ??
+    boot.launchableGames?.[0]?.label ??
+    "FM27";
 
   const runInstallBepInEx = async () => {
     if (installBusyRef.current) {
@@ -601,6 +949,7 @@ export function App() {
   const removeFromInstallQueue = (modId: string) => {
     const before = installQueueRef.current.length;
     installQueueRef.current = installQueueRef.current.filter((x) => x.id !== modId);
+    queuedUpdateIdsRef.current.delete(modId);
     setInstallQueue([...installQueueRef.current]);
     if (installQueueRef.current.length < before) {
       showToast(t.extra.removedFromQueue);
@@ -625,6 +974,9 @@ export function App() {
       ) {
         showToast(t.extra.alreadyQueued(item.name));
         return;
+      }
+      if (isUpdate) {
+        queuedUpdateIdsRef.current.add(item.id);
       }
       installQueueRef.current = [...installQueueRef.current, item];
       setInstallQueue([...installQueueRef.current]);
@@ -651,8 +1003,40 @@ export function App() {
             setProgress(null);
             await refreshUpdates();
             showToast(t.toasts.modDownloadedUpdated);
-          } else if (target.downloadUrl) {
-            const updated = await api.installRemoteMod(target.id, target.downloadUrl, target.sha256);
+          } else if (
+            target.downloadUrl ||
+            target.requiresProtectedDownload ||
+            target.channel === "early_access"
+          ) {
+            // When downloadUrl is already present (including authenticated fmredux.com
+            // /api/v1/mods/<slug>/download?version=... ticket endpoints), pass it directly
+            // to Rust so `install_from_url` resolves it once and can auto-refresh expired
+            // 300-second R2 presigned URLs mid-download.
+            const resolvedInfo = !target.downloadUrl
+              ? await api.resolveModDownloadUrl(target.slug, target.version)
+              : null;
+            const resolvedUrl = resolvedInfo ? resolvedInfo.downloadUrl : target.downloadUrl!;
+            const resolvedSha = resolvedInfo?.sha256 ?? target.sha256;
+            const updated = await api.installRemoteMod(target.id, resolvedUrl, resolvedSha);
+            const knownLicensed =
+              target.id === "fmredux.superlig-stadyum-3d" ||
+              target.id === "fmredux.superlig-atmosfer" ||
+              target.id === "fmredux.english-commentary";
+            const needsLicense =
+              target.channel === "early_access" ||
+              (Boolean(target.minTier) && target.minTier !== "free") ||
+              knownLicensed;
+            if (needsLicense) {
+              try {
+                await api.fetchAndWriteModLicense(target.id, target.slug);
+              } catch (licErr) {
+                showToast(
+                  lang === "tr"
+                    ? `${target.name} kuruldu ancak cihaz lisansı (.fmredux.lic) alınamadı: ${String(licErr)}`
+                    : `${target.name} installed, but device license (.fmredux.lic) could not be fetched: ${String(licErr)}`
+                );
+              }
+            }
             setBoot(updated);
             setProgress(null);
             if (!targetIsUpdate) {
@@ -707,9 +1091,10 @@ export function App() {
           const [nextItem, ...rest] = installQueueRef.current;
           installQueueRef.current = rest;
           setInstallQueue(rest);
-          const nextIsUpdate = Boolean(
-            boot?.state.installedMods.some((m) => m.id === nextItem.id)
-          );
+          const nextIsUpdate =
+            queuedUpdateIdsRef.current.has(nextItem.id) ||
+            Boolean(bootRef.current?.state.installedMods.some((m) => m.id === nextItem.id));
+          queuedUpdateIdsRef.current.delete(nextItem.id);
           current = { item: nextItem, isUpdate: nextIsUpdate };
         } else {
           current = undefined;
@@ -779,11 +1164,14 @@ export function App() {
           localSourceDir: localDir ?? existingCat.localSourceDir,
           sha256: sha ?? existingCat.sha256,
           sizeBytes: updateEntry?.sizeBytes ?? existingCat.sizeBytes,
+          channel: updateEntry?.channel ?? existingCat.channel,
+          requiresProtectedDownload:
+            updateEntry?.requiresProtectedDownload ?? existingCat.requiresProtectedDownload,
           deltaPatches: updateEntry?.deltaPatches,
         }
       : {
           id: modId,
-          slug: modId,
+          slug: updateEntry?.slug ?? modId.replace(/^fmredux\./i, ""),
           name: updateEntry?.name ?? installedMod?.name ?? modId,
           summary: "",
           author: installedMod?.author ?? "FMRedux",
@@ -793,6 +1181,8 @@ export function App() {
           executesCode: false,
           trust: "verified",
           sizeBytes: updateEntry?.sizeBytes ?? 0,
+          channel: updateEntry?.channel,
+          requiresProtectedDownload: updateEntry?.requiresProtectedDownload,
           downloadUrl: url,
           localSourceDir: localDir,
           sha256: sha,
@@ -804,18 +1194,76 @@ export function App() {
     await executeCatalogInstall(syntheticItem, true);
   };
 
-  const handleToggleMod = async (modId: string, enabled: boolean) => {
-    try {
-      const { queued, autoDisabledMod, boot: nextBoot } = await api.toggleMod(modId, enabled);
-      setBoot(nextBoot);
-      if (autoDisabledMod) {
-        showToast(t.extra.conflictAutoDisabled(autoDisabledMod));
-      } else if (queued) showToast(t.toasts.queuedAction);
-      else showToast(enabled ? t.toasts.modEnabled : t.toasts.modDisabled);
-    } catch (e) {
-      showToast(String(e));
-    }
+  const handleToggleMod = (modId: string, enabled: boolean) => {
+    const seq = (toggleSeqRef.current[modId] ?? 0) + 1;
+    toggleSeqRef.current[modId] = seq;
+    setOptimisticToggles((prev) => ({ ...prev, [modId]: enabled }));
+
+    toggleChainRef.current = toggleChainRef.current
+      .then(async () => {
+        try {
+          const { queued, autoDisabledMod, boot: nextBoot } = await api.toggleMod(modId, enabled);
+          setBoot(nextBoot);
+          if (autoDisabledMod) {
+            showToast(t.extra.conflictAutoDisabled(autoDisabledMod));
+          } else if (queued) showToast(t.toasts.queuedAction);
+          else showToast(enabled ? t.toasts.modEnabled : t.toasts.modDisabled);
+        } catch (e) {
+          showToast(String(e));
+        } finally {
+          if (toggleSeqRef.current[modId] === seq) {
+            setOptimisticToggles((prev) => {
+              if (!(modId in prev)) return prev;
+              const next = { ...prev };
+              delete next[modId];
+              return next;
+            });
+          }
+        }
+      })
+      .catch(() => {});
   };
+
+  const handleToggleExternalMod = (
+    kind: BootstrapResponse["externalMods"][number]["kind"],
+    targets: string[],
+    displayName: string,
+    enable: boolean
+  ): Promise<void> => {
+    const extKey = `${kind}:${targets.join("|")}`;
+    const seq = (extToggleSeqRef.current[extKey] ?? 0) + 1;
+    extToggleSeqRef.current[extKey] = seq;
+    setOptimisticExtToggles((prev) => ({ ...prev, [extKey]: enable }));
+
+    const nextTask = toggleChainRef.current
+      .then(async () => {
+        try {
+          const next = await api.toggleExternalMod(kind, targets, enable);
+          setBoot(next);
+          showToast(
+            enable
+              ? t.toasts.externalEnabled(displayName)
+              : t.toasts.externalDisabled(displayName)
+          );
+        } catch (e) {
+          showToast(String(e));
+        } finally {
+          if (extToggleSeqRef.current[extKey] === seq) {
+            setOptimisticExtToggles((prev) => {
+              if (!(extKey in prev)) return prev;
+              const next = { ...prev };
+              delete next[extKey];
+              return next;
+            });
+          }
+        }
+      })
+      .catch(() => {});
+    toggleChainRef.current = nextTask;
+    return nextTask;
+  };
+
+  const effectiveBoot = effectiveBootMemo ?? boot;
 
   const handlePlay = async (targetId?: string) => {
     try {
@@ -845,6 +1293,23 @@ export function App() {
     }
   };
 
+  const dismissShopierExpiryReminder = () => {
+    if (!shopierExpiryReminder) return;
+    const next: ShopierExpiryDismissState =
+      shopierExpiryReminder.mode === "expiring_soon"
+        ? {
+            mode: "expiring_soon",
+            expiresAt: shopierExpiryReminder.expiresAt,
+            dayKey: formatLocalDayKey(),
+          }
+        : {
+            mode: "expired",
+            expiresAt: shopierExpiryReminder.expiresAt,
+          };
+    setShopierExpiryDismiss(next);
+    writeShopierExpiryDismiss(next);
+  };
+
   return (
     <div className="h-screen w-screen flex flex-col bg-[var(--bg-page)] text-[var(--text-primary)] overflow-hidden">
       <SteamTopBar
@@ -860,14 +1325,24 @@ export function App() {
         updates={updates}
         pendingCount={boot.state.pendingQueue.length}
         user={auth.user}
+        entitlements={entitlements}
         offlineCached={auth.offlineCached}
-        onRefreshAuth={() => void refreshAuthSession(true)}
+        onRefreshAuth={() => {
+          void refreshAuthSession(true);
+          refreshEntitlements();
+        }}
+        onOpenRedeem={() => setRedeemOpen(true)}
+        onOpenProPlans={() => navigate("store")}
         onLogout={handleLogout}
         onSelectLang={selectLanguage}
         onOpenDiagnostics={() => setDiagOpen(true)}
+        onOpenHotkeys={() => setHotkeysOpen(true)}
         onOpenBugReport={() => setBugOpen(true)}
         onOpenWhatsNew={() => setWhatsNewOpen({ open: true, justUpdated: false })}
-        onOpenAbout={() => setAboutOpen(true)}
+        onOpenAbout={() => {
+          setAboutTab("terms");
+          setAboutOpen(true);
+        }}
         onCheckUpdates={async () => {
           await refreshUpdates();
           navigate("downloads");
@@ -877,9 +1352,78 @@ export function App() {
         onAddLocalFolder={() => handleAddLocal(true)}
         onRollback={handleRollback}
         onBackupSaves={handleBackupSaves}
+        onToast={showToast}
         gameDir={boot.state.gameDir}
         libraryDir={boot.state.libraryDir}
       />
+
+      {shopierExpiryReminder && (
+        <div
+          className={`shrink-0 px-4 py-2 border-b flex flex-wrap items-center justify-between gap-3 text-xs ${
+            shopierExpiryReminder.mode === "expiring_soon"
+              ? "bg-gradient-to-r from-[#23160D] via-[#17121E] to-[#111624] border-amber-400/40"
+              : "bg-gradient-to-r from-[#221016] via-[#151320] to-[#111624] border-[var(--accent)]/40"
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <Clock
+              className={`w-4 h-4 shrink-0 ${
+                shopierExpiryReminder.mode === "expiring_soon"
+                  ? "text-amber-300"
+                  : "text-[var(--accent)]"
+              }`}
+            />
+            <span className="font-semibold text-white leading-snug">
+              {shopierExpiryReminder.mode === "expiring_soon"
+                ? lang === "tr"
+                  ? `FMRedux ${shopierExpiryReminder.tierName} üyeliğinin bitmesine ${shopierExpiryReminder.daysLeft} gün kaldı. Yeni erken erişim güncellemeleri için yenileyebilirsin.`
+                  : `Your FMRedux ${shopierExpiryReminder.tierName} membership ends in ${shopierExpiryReminder.daysLeft} day(s). Renew anytime for upcoming early-access updates.`
+                : lang === "tr"
+                  ? "Üyeliğin sona erdi. Kurulu mevcut sürümlerini kullanmaya devam edebilirsin; yeni güncellemeler için istediğin zaman yenileyebilirsin."
+                  : "Your membership has ended. You can keep using your installed versions and renew anytime for new updates."}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                api.openExternal(shopierExpiryReminder.renewUrl).catch(() => {});
+                showToast(
+                  lang === "tr"
+                    ? "Shopier yenileme sayfası açıldı. Yeni kodun geldiğinde 'Kod Gir' ile anında aktive edebilirsin."
+                    : "Shopier renewal page opened. Activate your new code via Redeem Code."
+                );
+              }}
+              className="fmredux-launch-btn px-3.5 py-1 rounded-full text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              {shopierExpiryReminder.mode === "expiring_soon"
+                ? lang === "tr"
+                  ? "Shopier'den Yenile"
+                  : "Renew on Shopier"
+                : lang === "tr"
+                  ? "Yenile"
+                  : "Renew"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRedeemOpen(true)}
+              className="px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-xs font-bold text-white inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-[var(--accent)]" />
+              {lang === "tr" ? "Kod Gir" : "Redeem Code"}
+            </button>
+            <button
+              type="button"
+              onClick={dismissShopierExpiryReminder}
+              aria-label={lang === "tr" ? "Hatırlatıcıyı kapat" : "Dismiss reminder"}
+              className="p-1 rounded-full text-[var(--text-muted)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {showAnnouncementBanner && activeAnnouncement && (
         <div className="shrink-0 px-4 py-2.5 bg-gradient-to-r from-[#261117] via-[#171321] to-[#121726] border-b border-[var(--accent)]/45 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -984,7 +1528,7 @@ export function App() {
           <SteamLibraryView
             t={t}
             lang={lang}
-            boot={boot}
+            boot={effectiveBoot}
             catalog={catalog}
             updates={updates}
             selectedModId={selectedModId}
@@ -1068,19 +1612,7 @@ export function App() {
               }
             }}
             onInstallBepInEx={runInstallBepInEx}
-            onToggleExternalMod={async (kind, targets, displayName, enable) => {
-              try {
-                const next = await api.toggleExternalMod(kind, targets, enable);
-                setBoot(next);
-                showToast(
-                  enable
-                    ? t.toasts.externalEnabled(displayName)
-                    : t.toasts.externalDisabled(displayName)
-                );
-              } catch (e) {
-                showToast(String(e));
-              }
-            }}
+            onToggleExternalMod={handleToggleExternalMod}
             onRescanExternalMods={async () => {
               try {
                 const refreshed = await api.getBootstrap();
@@ -1094,33 +1626,64 @@ export function App() {
             onDropLocalPath={(path) => {
               void startLocalModFlow(path);
             }}
+            onClearFmCache={handleClearFmCache}
+            onOpenDiagnostics={() => setDiagOpen(true)}
+            onOpenHotkeys={() => setHotkeysOpen(true)}
+            onOpenSettingsSection={openSettingsSection}
+            onFixBepInExProxy={handleFixBepInExProxy}
+            onEnableDoorstop={handleEnableDoorstop}
+            autoBackupCount={autoBackups.length}
+            latestAutoBackupName={autoBackups[0]?.careerName ?? null}
+            onTriggerAutoSaveBackup={handleTriggerAutoSaveBackup}
+            entitlements={entitlements}
+            authRole={auth.user.role}
+            customOrders={customOrders}
+            onInstallCustomOrder={handleInstallCustomOrder}
+            onRefreshCustomOrders={refreshCustomOrders}
+            onOpenRedeem={() => setRedeemOpen(true)}
+            onOpenProPlans={() => navigate("store")}
+            showcase={showcase}
+            onOpenShowcase={(idx = 0) => setShowcaseState({ open: true, initialIndex: idx })}
             onToast={showToast}
           />
         )}
 
         {tab === "store" && (
+          <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-[var(--text-muted)]">{lang === "tr" ? "Yükleniyor..." : "Loading..."}</div>}>
           <SteamStoreView
             t={t}
-            boot={boot}
-            catalog={catalog}
+            boot={effectiveBoot}
             user={auth.user}
-            activeInstallId={busyId}
-            queuedIds={installQueue.map((q) => q.id)}
+            detectedCountry={detectedCountry}
+            entitlements={entitlements}
+            customOrders={customOrders}
+            busyId={busyId}
             progress={progress}
-            onInstallItem={handleInstallCatalogItem}
-            onRemoveQueued={removeFromInstallQueue}
+            onInstallCustomOrder={handleInstallCustomOrder}
+            onRefreshCustomOrders={refreshCustomOrders}
+            onRefreshAuth={() => {
+              void refreshAuthSession(true);
+              refreshEntitlements();
+            }}
+            onOpenRedeem={() => setRedeemOpen(true)}
+            onOpenLegal={(legalTab) => {
+              setAboutTab(legalTab);
+              setAboutOpen(true);
+            }}
             onOpenInLibrary={(modId) => {
               setSelectedModId(modId);
               navigate("library");
             }}
             onToast={showToast}
           />
+          </Suspense>
         )}
 
         {tab === "downloads" && (
+          <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-[var(--text-muted)]">{lang === "tr" ? "Yükleniyor..." : "Loading..."}</div>}>
           <DownloadsView
             t={t}
-            boot={boot}
+            boot={effectiveBoot}
             authUser={auth?.user ?? null}
             catalog={catalog}
             progress={progress}
@@ -1143,12 +1706,14 @@ export function App() {
             onUpdateMod={handleUpdateMod}
             onToast={showToast}
           />
+          </Suspense>
         )}
 
         {tab === "profiles" && (
+          <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-[var(--text-muted)]">{lang === "tr" ? "Yükleniyor..." : "Loading..."}</div>}>
           <ProfilesView
             t={t}
-            boot={boot}
+            boot={effectiveBoot}
             catalog={catalog}
             onCreateProfile={async (name, clone) => {
               try {
@@ -1192,44 +1757,91 @@ export function App() {
             }}
             onToast={showToast}
           />
+          </Suspense>
         )}
 
         {tab === "community" && (
+          <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-[var(--text-muted)]">{lang === "tr" ? "Yükleniyor..." : "Loading..."}</div>}>
           <CommunityView t={t} news={news} user={auth.user} onToast={showToast} />
+          </Suspense>
         )}
 
         {tab === "settings" && (
+          <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-[var(--text-muted)]">{lang === "tr" ? "Yükleniyor..." : "Loading..."}</div>}>
           <SettingsView
             t={t}
-            boot={boot}
+            boot={effectiveBoot}
             user={auth.user}
             offlineCached={auth.offlineCached}
+            initialSection={settingsSection}
+            autoBackups={autoBackups}
+            onAutoBackupsChange={setAutoBackups}
+            onOpenDiagnostics={() => setDiagOpen(true)}
             onRefreshAuth={() => void refreshAuthSession(true)}
             onLogout={handleLogout}
             onUpdateBoot={setBoot}
             onToast={showToast}
           />
+          </Suspense>
         )}
       </div>
 
       <SteamFooterBar
         t={t}
+        lang={lang}
         fmRunning={boot.fmRunning}
         pendingCount={boot.state.pendingQueue.length}
         queuedCount={installQueue.length}
         progress={progress}
         updates={updates}
         activeTab={tab}
+        activeGameLabel={activeLaunchGameLabel}
         onSelectTab={navigate}
         onAddLocalZip={() => handleAddLocal(false)}
         onAddLocalFolder={() => handleAddLocal(true)}
+        onInstallGraphicsZip={(kind) => void handleInstallGraphicsZip(kind)}
+        onOpenDiagnostics={() => setDiagOpen(true)}
         onOpenBugReport={() => setBugOpen(true)}
         onOpenAbout={() => setAboutOpen(true)}
       />
 
+      <Suspense fallback={null}>
+      {hotkeysOpen && (
+        <HotkeysModal
+          lang={lang}
+          onClose={() => setHotkeysOpen(false)}
+          onOpenDiagnostics={() => setDiagOpen(true)}
+          onClearCache={handleClearFmCache}
+        />
+      )}
+
+      {redeemOpen && (
+        <RedeemCodeModal
+          lang={lang}
+          user={auth.user}
+          entitlements={entitlements}
+          onRefreshAuth={() => {
+            void refreshAuthSession(true);
+            refreshEntitlements();
+          }}
+          onOpenLegal={(legalTab) => {
+            setAboutTab(legalTab);
+            setAboutOpen(true);
+          }}
+          onOpenProPlans={() => navigate("store")}
+          onClose={() => setRedeemOpen(false)}
+          onSuccess={() => {
+            refreshEntitlements();
+            api.getCatalog().then(setRawCatalog).catch(() => {});
+          }}
+          onToast={showToast}
+        />
+      )}
+
       {diagOpen && (
         <DiagnosticsModal
           t={t}
+          lang={lang}
           onClose={() => setDiagOpen(false)}
           onOpenBugReport={() => setBugOpen(true)}
           onUpdateBoot={setBoot}
@@ -1247,7 +1859,13 @@ export function App() {
         />
       )}
 
-      {aboutOpen && <AboutLegalModal t={t} onClose={() => setAboutOpen(false)} />}
+      {aboutOpen && (
+        <AboutLegalModal
+          t={t}
+          initialTab={aboutTab}
+          onClose={() => setAboutOpen(false)}
+        />
+      )}
 
       {whatsNewOpen.open && (
         <WhatsNewModal
@@ -1268,6 +1886,46 @@ export function App() {
           }}
         />
       )}
+
+      {showcaseState.open && (
+        <LaunchShowcaseModal
+          manifest={showcase}
+          initialSlideIndex={showcaseState.initialIndex}
+          lang={lang}
+          detectedCountry={detectedCountry}
+          installedMods={boot.state.installedMods}
+          entitlements={entitlements}
+          authRole={auth.user.role}
+          appVersion={APP_VERSION}
+          onClose={() => {
+            setShowcaseState((prev) => ({ ...prev, open: false }));
+            markShowcaseSeen();
+          }}
+          onOpenMod={(modId) => {
+            setShowcaseState((prev) => ({ ...prev, open: false }));
+            markShowcaseSeen();
+            setSelectedModId(modId);
+            navigate("library");
+          }}
+          onOpenProPlans={() => {
+            setShowcaseState((prev) => ({ ...prev, open: false }));
+            markShowcaseSeen();
+            navigate("store");
+          }}
+          onOpenRedeem={() => {
+            setShowcaseState((prev) => ({ ...prev, open: false }));
+            markShowcaseSeen();
+            setRedeemOpen(true);
+          }}
+          onOpenWhatsNew={() => {
+            setShowcaseState((prev) => ({ ...prev, open: false }));
+            markShowcaseSeen();
+            setWhatsNewOpen({ open: true, justUpdated: false });
+          }}
+          onToast={showToast}
+        />
+      )}
+      </Suspense>
 
       {pendingDllInstall && (
         <DllSecurityModal
@@ -1296,6 +1954,7 @@ export function App() {
       )}
 
       {!boot.state.settings.onboardingCompleted && (
+        <Suspense fallback={null}>
         <OnboardingModal
           t={t}
           boot={boot}
@@ -1332,6 +1991,7 @@ export function App() {
             }
           }}
         />
+        </Suspense>
       )}
 
       {windowDragHover && !bugOpen && (

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Archive,
+  Building2,
   Camera,
   ChevronDown,
   ChevronRight,
@@ -11,6 +13,9 @@ import {
   Gamepad2,
   History,
   Home,
+  KeyRound,
+  Keyboard,
+  Lock,
   Pause,
   Play,
   Puzzle,
@@ -21,6 +26,8 @@ import {
   Search,
   ShieldCheck,
   Sliders,
+  Sparkles,
+  Stethoscope,
   Tag,
   Trash2,
   UploadCloud,
@@ -31,24 +38,77 @@ import {
 import { api } from "../lib/tauri";
 import { formatByteSize } from "../lib/format";
 import { ManagerPhotoCard } from "./ManagerPhotoCard";
+import { StadiumMappingCard } from "./StadiumMappingCard";
+import { PersonalOrdersSection } from "./PersonalOrdersSection";
 import {
-  FMREDUX_PATREON_URL,
+  FMREDUX_PRO_URL,
+  canAccessTier,
   getMacOsGuide,
   isMacOS,
   isMacOsUnsupportedCodeMod,
+  planTierLabel,
 } from "../lib/platform";
 import type {
   BootstrapResponse,
   CatalogItem,
   CfgDocument,
+  CustomOrderItem,
   DownloadProgress,
   ExternalModItem,
   ExternalModKind,
   InstalledMod,
   LanguageCode,
+  ShowcaseManifest,
   UpdateReport,
+  UserEntitlements,
 } from "../types";
+import { shortShowcaseLabel } from "../data/showcase";
 import type { Translation } from "../i18n/tr";
+
+const parseSemverParts = (raw: string) => {
+  const cleaned = raw.trim().replace(/^v/i, "");
+  const dashIdx = cleaned.indexOf("-");
+  const core = dashIdx >= 0 ? cleaned.slice(0, dashIdx) : cleaned;
+  const pre = dashIdx >= 0 ? cleaned.slice(dashIdx + 1).trim().toLowerCase() : "";
+  const segs = core.split(".");
+  const major = Number.parseInt(segs[0] ?? "0", 10) || 0;
+  const minor = Number.parseInt(segs[1] ?? "0", 10) || 0;
+  const patch = Number.parseInt(segs[2] ?? "0", 10) || 0;
+  const isStable = pre.length === 0;
+  const dotIdx = pre.lastIndexOf(".");
+  let preTag = pre;
+  let preNum = 0;
+  if (dotIdx >= 0) {
+    const maybeNum = Number.parseInt(pre.slice(dotIdx + 1), 10);
+    if (!Number.isNaN(maybeNum)) {
+      preTag = pre.slice(0, dotIdx);
+      preNum = maybeNum;
+    }
+  }
+  return { major, minor, patch, isStable, preTag, preNum };
+};
+
+const compareSemver = (a: string, b: string): number => {
+  const pa = parseSemverParts(a);
+  const pb = parseSemverParts(b);
+  if (pa.major !== pb.major) return pa.major - pb.major;
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+  if (pa.patch !== pb.patch) return pa.patch - pb.patch;
+  if (pa.isStable !== pb.isStable) return pa.isStable ? 1 : -1;
+  if (pa.preTag !== pb.preTag) return pa.preTag.localeCompare(pb.preTag);
+  return pa.preNum - pb.preNum;
+};
+
+const satisfiesVersionReq = (installed: string, req?: string): boolean => {
+  const raw = (req ?? "").trim();
+  if (!raw || raw === "*") return true;
+  if (raw.startsWith(">=")) return compareSemver(installed, raw.slice(2)) >= 0;
+  if (raw.startsWith(">")) return compareSemver(installed, raw.slice(1)) > 0;
+  if (raw.startsWith("==")) return compareSemver(installed, raw.slice(2)) === 0;
+  if (raw.startsWith("=")) return compareSemver(installed, raw.slice(1)) === 0;
+  if (raw.startsWith("^") || raw.startsWith("~")) return compareSemver(installed, raw.slice(1)) >= 0;
+  return compareSemver(installed, raw) >= 0;
+};
 
 interface SteamLibraryViewProps {
   t: Translation;
@@ -89,10 +149,28 @@ interface SteamLibraryViewProps {
   onRescanExternalMods: () => Promise<void>;
   onRollback: () => void;
   onDropLocalPath: (path: string) => void;
+  onClearFmCache?: () => Promise<void>;
+  onOpenDiagnostics?: () => void;
+  onOpenHotkeys?: () => void;
+  onOpenSettingsSection?: (section: "general" | "backups" | "framework") => void;
+  onFixBepInExProxy?: () => Promise<void>;
+  onEnableDoorstop?: () => Promise<void>;
+  autoBackupCount?: number;
+  latestAutoBackupName?: string | null;
+  onTriggerAutoSaveBackup?: () => Promise<void>;
+  entitlements?: UserEntitlements | null;
+  authRole?: string | null;
+  customOrders?: CustomOrderItem[];
+  onInstallCustomOrder?: (order: CustomOrderItem) => Promise<void>;
+  onRefreshCustomOrders?: () => Promise<void>;
+  onOpenRedeem?: () => void;
+  onOpenProPlans?: () => void;
+  showcase?: ShowcaseManifest;
+  onOpenShowcase?: (initialSlideIdx?: number) => void;
   onToast: (msg: string) => void;
 }
 
-type SubTab = "overview" | "demos" | "screens" | "config" | "manager";
+type SubTab = "overview" | "demos" | "screens" | "config" | "manager" | "stadiums";
 
 export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
   t,
@@ -123,6 +201,24 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
   onRescanExternalMods,
   onRollback,
   onDropLocalPath,
+  onClearFmCache,
+  onOpenDiagnostics,
+  onOpenHotkeys,
+  onOpenSettingsSection,
+  onFixBepInExProxy,
+  onEnableDoorstop,
+  autoBackupCount = 0,
+  latestAutoBackupName = null,
+  onTriggerAutoSaveBackup,
+  entitlements = null,
+  authRole = null,
+  customOrders = [],
+  onInstallCustomOrder,
+  onRefreshCustomOrders,
+  onOpenRedeem,
+  onOpenProPlans,
+  showcase,
+  onOpenShowcase,
   onToast,
 }) => {
   const [filterText, setFilterText] = useState("");
@@ -143,6 +239,72 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
   const [cfgVals, setCfgVals] = useState<Record<string, string>>({});
   const [cfgSaving, setCfgSaving] = useState(false);
   const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
+  const [homeLaunchMenuOpen, setHomeLaunchMenuOpen] = useState(false);
+  const [quickBusy, setQuickBusy] = useState<string | null>(null);
+  const [inlinePerf, setInlinePerf] = useState<"Lite" | "Standard" | "Ultra">("Standard");
+  const [inlineNihat, setInlineNihat] = useState<number>(1.0);
+  const [rnfInstalled, setRnfInstalled] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const homeLaunchMenuRef = useRef<HTMLDivElement | null>(null);
+  const launchMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      } else if (e.key === "Escape") {
+        setHomeLaunchMenuOpen(false);
+        setLaunchMenuOpen(false);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (homeLaunchMenuRef.current && !homeLaunchMenuRef.current.contains(target)) {
+        setHomeLaunchMenuOpen(false);
+      }
+      if (launchMenuRef.current && !launchMenuRef.current.contains(target)) {
+        setLaunchMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onMouseDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!lightboxSrc) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxSrc(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxSrc]);
+
+  useEffect(() => {
+    if (
+      selectedModId !== "fmredux.turkce-spiker" &&
+      selectedModId !== "fmredux.broadcast-ui"
+    ) {
+      return;
+    }
+    let alive = true;
+    api
+      .getExtrasStatus()
+      .then((ex) => {
+        if (!alive) return;
+        setInlinePerf(ex.performanceProfile);
+        setInlineNihat(ex.nihatFreq);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [selectedModId, boot.state.gameDir]);
 
   const launchableGames = boot.launchableGames ?? [];
   const activeLaunchGame =
@@ -281,30 +443,75 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
   const selectedQueued = boot.state.pendingQueue.some((q) => q.modId === effectiveSelectedId);
 
   useEffect(() => {
-    if (subTab === "config" && selectedInstalled && selectedActiveVer?.manifest.configFile) {
-      api
-        .readModCfg(selectedInstalled.id)
-        .then((res) => {
-          setCfgDoc(res);
-          const map: Record<string, string> = {};
-          for (const sec of res.sections) {
-            for (const ent of sec.entries) {
-              map[`${sec.name}::${ent.key}`] = ent.value;
-            }
+    const wantsCfg =
+      selectedInstalled &&
+      selectedActiveVer?.manifest.configFile &&
+      (subTab === "config" ||
+        (subTab === "overview" &&
+          boot.state.gameDir.trim().length > 0 &&
+          (selectedInstalled.id === "fmredux.modular-scoreboard" ||
+            selectedInstalled.id === "fmredux.broadcast-ui" ||
+            selectedInstalled.id === "fmredux.superlig-stadyum-3d" ||
+            selectedInstalled.id === "fmredux.superlig-atmosfer" ||
+            selectedInstalled.id === "fmredux.turkce-spiker" ||
+            selectedInstalled.id === "fmredux.english-commentary" ||
+            selectedInstalled.id === "fmredux.club-hud")));
+    if (!wantsCfg) return;
+    let alive = true;
+    api
+      .readModCfg(selectedInstalled.id)
+      .then((res) => {
+        if (!alive) return;
+        setCfgDoc(res);
+        const map: Record<string, string> = {};
+        for (const sec of res.sections) {
+          for (const ent of sec.entries) {
+            map[`${sec.name}::${ent.key}`] = ent.value;
           }
-          setCfgVals(map);
-        })
-        .catch((e) => {
-          setCfgDoc(null);
+        }
+        setCfgVals(map);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setCfgDoc(null);
+        if (subTab === "config") {
           onToast(String(e));
-        });
-    }
-  }, [subTab, selectedInstalled?.id, selectedActiveVer?.version]);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [subTab, selectedInstalled?.id, selectedActiveVer?.version, boot.state.gameDir]);
 
   useEffect(() => {
     setSubTab("overview");
     setCfgDoc(null);
+    setLaunchMenuOpen(false);
+    setHomeLaunchMenuOpen(false);
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setPlayingIdx(null);
+    setHeroPlaying(false);
   }, [selectedModId]);
+
+  useEffect(() => {
+    if (
+      selectedModId !== "fmredux.real-name-fix" ||
+      boot.state.gameDir.trim().length === 0
+    ) {
+      return;
+    }
+    let alive = true;
+    api
+      .getRealNameFixStatus()
+      .then((status) => {
+        if (alive) setRnfInstalled(status);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [selectedModId, boot.state.gameDir]);
 
   useEffect(() => {
     return () => {
@@ -353,6 +560,37 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
     }
   };
 
+  const saveInlineCfgEntries = async (
+    entries: Array<{ section: string; key: string; value: string }>,
+    busyTag: string
+  ) => {
+    if (!selectedInstalled) return;
+    const prevVals = cfgVals;
+    const nextVals = { ...cfgVals };
+    for (const e of entries) {
+      nextVals[`${e.section}::${e.key}`] = e.value;
+    }
+    setCfgVals(nextVals);
+    setQuickBusy(busyTag);
+    try {
+      const payload =
+        cfgDoc && !cfgDoc.exists
+          ? Object.entries(nextVals).map(([k, value]) => {
+              const [section, key] = k.split("::");
+              return { section, key, value };
+            })
+          : entries;
+      const updated = await api.saveModCfg(selectedInstalled.id, payload);
+      setCfgDoc(updated);
+      onToast(t.toasts.cfgSaved);
+    } catch (e) {
+      setCfgVals(prevVals);
+      onToast(String(e));
+    } finally {
+      setQuickBusy(null);
+    }
+  };
+
   const heroImg =
     selectedCatalog?.heroUrl ?? selectedCatalog?.screenshots[0] ?? "/art/cat_graphics.jpg";
   const iconImg = selectedCatalog?.iconUrl ?? "/brand/logo-mark.png";
@@ -365,7 +603,54 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
     manifestFilesBytes > 0 ? manifestFilesBytes : (selectedCatalog?.sizeBytes ?? 0);
   const formattedSize = formatByteSize(sizeBytes);
   const activeModId = selectedInstalled?.id ?? selectedCatalog?.id ?? selectedModId;
+  const activeShowcaseSlide = useMemo(
+    () => showcase?.slides.find((s) => s.modId === activeModId) ?? null,
+    [showcase, activeModId]
+  );
   const isBroadcastUi = activeModId === "fmredux.manager-portrait";
+  const isSpikerMod =
+    activeModId === "fmredux.turkce-spiker" || activeModId === "fmredux.english-commentary";
+  const isTvBroadcastMod = activeModId === "fmredux.broadcast-ui";
+  const isModularScoreboardMod = activeModId === "fmredux.modular-scoreboard";
+  const isStadiumsMod = activeModId === "fmredux.superlig-stadyum-3d";
+  const isAtmosferMod = activeModId === "fmredux.superlig-atmosfer";
+  const isPitchWeatherMod = activeModId === "fmredux.pitch-weather";
+  const isClubHudMod = activeModId === "fmredux.club-hud";
+  const requiredModDeps =
+    selectedActiveVer?.manifest.requires?.mods && selectedActiveVer.manifest.requires.mods.length > 0
+      ? selectedActiveVer.manifest.requires.mods
+      : isModularScoreboardMod
+        ? [{ id: "fmredux.broadcast-ui", version: ">=5.4.0-beta.6" }]
+        : [];
+  const hasModularCompanion =
+    boot.state.installedMods.some((m) => m.id === "fmredux.modular-scoreboard") ||
+    catalog.some((c) => c.id === "fmredux.modular-scoreboard");
+  const isGraphicsPack =
+    Boolean(selectedInstalled?.multiFmGraphics ?? selectedCatalog?.multiFmGraphics) ||
+    activeModId === "fmredux.kits-3d-full" ||
+    ["facepack", "logopack", "kitpack"].includes(
+      selectedInstalled?.category ?? selectedCatalog?.category ?? ""
+    );
+  const isBetaItem =
+    selectedCatalog?.channel === "beta" || displayVer.toLowerCase().includes("-beta");
+  const isEarlyAccessItem =
+    selectedCatalog?.channel === "early_access" ||
+    Boolean(selectedCatalog?.minTier && selectedCatalog.minTier !== "free");
+  const isLockedByTier =
+    !selectedInstalled &&
+    isEarlyAccessItem &&
+    !canAccessTier(entitlements?.planTier, selectedCatalog?.minTier ?? "pro", authRole);
+  const formatReleaseDate = (iso?: string) => {
+    if (!iso) return lang === "tr" ? "28. gün" : "Day 28";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString(lang === "tr" ? "tr-TR" : "en-US", {
+      day: "numeric",
+      month: "short",
+    });
+  };
+  const systemHealthy =
+    boot.bepinex.installed && !boot.bepinex.proxyConflict && boot.conflicts.length === 0;
   const trust = selectedActiveVer?.trust ?? selectedCatalog?.trust ?? "localUnsigned";
 
   return (
@@ -422,10 +707,11 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
+              ref={searchInputRef}
               type="text"
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
-              placeholder={t.library.searchPlaceholder}
+              placeholder={`${t.library.searchPlaceholder} (Ctrl+K)`}
               className="w-full pl-9 pr-3 py-2 rounded-full bg-white/[0.04] border border-white/[0.08] focus:border-[var(--accent)] text-xs outline-none transition"
             />
           </div>
@@ -489,6 +775,12 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                         className="w-6 h-6 rounded-xl object-cover shrink-0"
                       />
                       <span className="truncate flex-1">{entry.name}</span>
+                      {(cat?.channel === "beta" ||
+                        (entry.installed?.activeVersion ?? "").toLowerCase().includes("-beta")) && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-violet-500/20 border border-violet-400/40 text-[8px] font-extrabold uppercase tracking-wider text-violet-200 shrink-0">
+                          BETA
+                        </span>
+                      )}
                       {hasModUpdate && (
                         <span
                           title={t.library.updateBadgeShort}
@@ -547,6 +839,12 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                     }`}
                   />
                   <span className="truncate flex-1">{entry.name}</span>
+                  {(entry.catalog?.channel === "beta" ||
+                    (entry.catalog?.version ?? "").toLowerCase().includes("-beta")) && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-violet-500/20 border border-violet-400/40 text-[8px] font-extrabold uppercase tracking-wider text-violet-200 shrink-0">
+                      BETA
+                    </span>
+                  )}
                   {isDownloading ? (
                     <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-extrabold text-emerald-300 shrink-0">
                       {progress?.modId === entry.id ? `%${progress.percent.toFixed(0)}` : "..."}
@@ -668,40 +966,312 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
       <main className="flex-1 overflow-y-auto bg-[var(--bg-page)] stadium-ambient">
         {selectedModId === "__home__" ? (
           <div className="p-6 max-w-6xl mx-auto space-y-6">
-            <div className="flex items-center justify-between flex-wrap gap-3">
-              <div>
-                <div className="font-label text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
-                  {t.library.showcaseKicker}
+            {/* Matchday Command Center */}
+            <section className="rounded-[26px] bg-gradient-to-br from-[#121828] via-[#0C1220] to-[#080B12] border border-white/[0.08] p-5 sm:p-6 shadow-2xl space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="font-label text-[11px] font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
+                    {t.library.showcaseKicker}
+                  </div>
+                  <h2 className="font-display font-black text-2xl text-white">
+                    {t.library.showcaseTitle}
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {lang === "tr"
+                      ? `${boot.state.installedMods.length} mod kurulu · ${enabledIds.length} aktif · Profil: ${activeProfile?.name ?? "Varsayılan"}`
+                      : `${boot.state.installedMods.length} installed · ${enabledIds.length} active · Profile: ${activeProfile?.name ?? "Default"}`}
+                  </p>
                 </div>
-                <h2 className="font-display font-black text-2xl">{t.library.showcaseTitle}</h2>
+
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <div ref={homeLaunchMenuRef} className="relative inline-flex items-stretch">
+                    <button
+                      onClick={() => onPlay(activeLaunchGame?.id)}
+                      disabled={boot.fmRunning}
+                      className={`fmredux-launch-btn h-10 px-6 text-white font-display font-extrabold text-xs sm:text-sm leading-none tracking-wide flex items-center gap-2 disabled:opacity-50 cursor-pointer ${
+                        launchableGames.length > 1 ? "rounded-l-full pr-4" : "rounded-full"
+                      }`}
+                    >
+                      <Play className="w-4 h-4 fill-current shrink-0" />
+                      {playButtonLabel}
+                    </button>
+                    {launchableGames.length > 1 && (
+                      <>
+                        <button
+                          disabled={boot.fmRunning}
+                          onClick={() => setHomeLaunchMenuOpen((o) => !o)}
+                          title={t.extra.selectFmVersionTitle}
+                          className="fmredux-launch-btn h-10 pl-2.5 pr-3 rounded-r-full border-l border-white/20 text-white disabled:opacity-50 cursor-pointer flex items-center justify-center"
+                        >
+                          <ChevronDown className="w-4 h-4 shrink-0" />
+                        </button>
+                        {homeLaunchMenuOpen && (
+                          <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-[#111726]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 z-50">
+                            <div className="px-3 py-1.5 font-label text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                              {t.extra.selectFmVersionTitle}
+                            </div>
+                            {launchableGames.map((g) => {
+                              const isSel = g.id === activeLaunchGame?.id;
+                              return (
+                                <button
+                                  key={g.id}
+                                  onClick={() => {
+                                    setHomeLaunchMenuOpen(false);
+                                    onSelectLaunchGame?.(g.id);
+                                  }}
+                                  className={`w-full px-3 py-2 rounded-xl text-left text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
+                                    isSel
+                                      ? "bg-[var(--accent)] text-white"
+                                      : "text-[var(--text-secondary)] hover:bg-white/[0.08] hover:text-white"
+                                  }`}
+                                >
+                                  <span className="truncate">{g.label}</span>
+                                  <span className="text-[10px] opacity-80 uppercase">{g.source}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <button
+                    onClick={onRollback}
+                    disabled={boot.state.snapshots.length === 0}
+                    className="h-10 px-4 rounded-full text-xs font-semibold bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] disabled:opacity-40 flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5" /> {t.library.rollbackBtn}
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {onSyncAllToTarget &&
-                  boot.state.installedMods.some((m) => m.multiFmGraphics) &&
-                  (boot.state.fmTargets ?? [])
-                    .filter((ft) => ft.id !== "fm27" && ft.detected)
-                    .map((ft) => (
-                      <button
-                        key={ft.id}
-                        disabled={boot.fmRunning}
-                        onClick={() => void onSyncAllToTarget(ft.id)}
-                        className="px-4 py-2 rounded-full text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-45"
-                      >
-                        <Gamepad2 className="w-3.5 h-3.5" />
-                        {lang === "tr"
-                          ? `Tüm Grafikleri ${ft.label}'e Bağla (0 MB)`
-                          : `-> ${ft.label} (0 MB)`}
-                      </button>
-                    ))}
+
+              {/* 4 One-Click Quick Utility Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
                 <button
-                  onClick={onRollback}
-                  disabled={boot.state.snapshots.length === 0}
-                  className="px-4 py-2 rounded-full text-xs font-semibold surface-card hover:border-[var(--accent)] disabled:opacity-40 flex items-center gap-1.5 transition cursor-pointer"
+                  disabled={boot.fmRunning || quickBusy === "cache" || !onClearFmCache}
+                  onClick={async () => {
+                    if (!onClearFmCache) return;
+                    setQuickBusy("cache");
+                    try {
+                      await onClearFmCache();
+                    } finally {
+                      setQuickBusy(null);
+                    }
+                  }}
+                  className="quick-tool-tile rounded-2xl p-3.5 text-left flex items-start gap-3 cursor-pointer disabled:opacity-45"
                 >
-                  <History className="w-3.5 h-3.5" /> {t.library.rollbackBtn}
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">
+                      {lang === "tr" ? "Grafik Önbelleği Temizle" : "Clear Graphics Cache"}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                      {lang === "tr" ? "Yüz/logo görünmüyorsa sıfırla" : "Reset if faces/logos miss"}
+                    </div>
+                  </div>
+                </button>
+
+                <div className="quick-tool-tile rounded-2xl p-3.5 text-left flex flex-col justify-between gap-2.5">
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+                      <Archive className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-white truncate">
+                        {lang === "tr" ? "Kariyer Save Koruyucu" : "Save Guardian"}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+                        {autoBackupCount > 0
+                          ? lang === "tr"
+                            ? `${autoBackupCount} yedek · ${latestAutoBackupName ?? "Hazır"}`
+                            : `${autoBackupCount} backups · ${latestAutoBackupName ?? "Ready"}`
+                          : lang === "tr"
+                            ? "Otomatik koruma hazır"
+                            : "Auto-backup ready"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {onTriggerAutoSaveBackup && (
+                      <button
+                        disabled={quickBusy === "autosave"}
+                        onClick={async () => {
+                          setQuickBusy("autosave");
+                          try {
+                            await onTriggerAutoSaveBackup();
+                          } finally {
+                            setQuickBusy(null);
+                          }
+                        }}
+                        className="flex-1 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-[10px] font-bold text-emerald-200 transition cursor-pointer disabled:opacity-45"
+                      >
+                        {lang === "tr" ? "Anlık Al" : "Back Up"}
+                      </button>
+                    )}
+                    {onOpenSettingsSection && (
+                      <button
+                        onClick={() => onOpenSettingsSection("backups")}
+                        className="flex-1 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[10px] font-bold text-white transition cursor-pointer"
+                      >
+                        {lang === "tr" ? "Yedekler" : "Manage"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => onOpenDiagnostics?.()}
+                  className="quick-tool-tile rounded-2xl p-3.5 text-left flex items-start gap-3 cursor-pointer"
+                >
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      systemHealthy
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-amber-500/15 text-amber-300"
+                    }`}
+                  >
+                    <Stethoscope className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">
+                      {lang === "tr" ? "Sağlık Doktoru" : "Health Doctor"}
+                    </div>
+                    <div
+                      className={`text-[11px] font-semibold mt-0.5 leading-snug ${
+                        systemHealthy ? "text-emerald-300" : "text-amber-300"
+                      }`}
+                    >
+                      {systemHealthy
+                        ? lang === "tr"
+                          ? "Sistem Sağlıklı"
+                          : "All Healthy"
+                        : lang === "tr"
+                          ? "Kontrol / Onar"
+                          : "Check / Repair"}
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  onClick={() => onOpenHotkeys?.()}
+                  className="quick-tool-tile rounded-2xl p-3.5 text-left flex items-start gap-3 cursor-pointer"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
+                    <Keyboard className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">
+                      {lang === "tr" ? "Oyun İçi Kısayollar" : "In-Game Hotkeys"}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                      {lang === "tr" ? "F1–F10 · Tüm Mod Kısayolları" : "F1–F10 · All Mod Shortcuts"}
+                    </div>
+                  </div>
                 </button>
               </div>
-            </div>
+
+              {/* Multi-FM 0 MB Shared Junction Strip */}
+              {onSyncAllToTarget &&
+                boot.state.installedMods.some((m) => m.multiFmGraphics) &&
+                (boot.state.fmTargets ?? []).some((ft) => ft.id !== "fm27" && ft.detected) && (
+                  <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                      {lang === "tr"
+                        ? "Diğer kurulu FM sürümlerine ekstra alan kaplamadan 1ms'de bağla:"
+                        : "Link installed graphics packs to your other FM games in 1ms (0 MB):"}
+                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {(boot.state.fmTargets ?? [])
+                        .filter((ft) => ft.id !== "fm27" && ft.detected)
+                        .map((ft) => (
+                          <button
+                            key={ft.id}
+                            disabled={boot.fmRunning}
+                            onClick={() => void onSyncAllToTarget(ft.id)}
+                            className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-45"
+                          >
+                            <Gamepad2 className="w-3.5 h-3.5" />
+                            {lang === "tr"
+                              ? `Tüm Grafikleri ${ft.label} Klasörüne Bağla (0 MB)`
+                              : `Link Graphics to ${ft.label} (0 MB)`}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+            </section>
+
+            {showcase && showcase.slides.length > 0 && onOpenShowcase && (
+              <section className="rounded-[22px] bg-[#0B101B] border border-white/[0.08] p-4 space-y-3 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.8)]">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="inline-flex items-center gap-2 font-label text-[10px] font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse" />
+                      {lang === "tr"
+                        ? `${showcase.badgeTr || "YENİ DALGA VİTRİNİ"} · ${showcase.slides.length} MOD`
+                        : `${showcase.badgeEn || "NEW SHOWCASE"} · ${showcase.slides.length} MODS`}
+                    </div>
+                    <div className="font-display font-black text-base text-white leading-snug">
+                      {lang === "tr" ? showcase.titleTr : showcase.titleEn}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenShowcase(0)}
+                    className="fmredux-launch-btn h-9 px-4 rounded-full text-white text-xs font-display font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{lang === "tr" ? "Vitrini Aç" : "Open Showcase"}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                  {showcase.slides.map((s, idx) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => onOpenShowcase(idx)}
+                      title={shortShowcaseLabel(s.modId, lang)}
+                      className="group relative flex-1 min-w-[104px] h-[58px] rounded-xl overflow-hidden border border-white/12 hover:border-[var(--accent)]/70 bg-black shrink-0 transition cursor-pointer"
+                    >
+                      <img
+                        src={s.photos[0]?.url}
+                        alt={shortShowcaseLabel(s.modId, lang)}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/55 to-transparent px-2 pb-1 pt-3 flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold text-white truncate">
+                          {shortShowcaseLabel(s.modId, lang)}
+                        </span>
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            s.tier === "early_access" ? "bg-[#F21B2D]" : "bg-emerald-400"
+                          }`}
+                        />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {customOrders.length > 0 && onInstallCustomOrder && (
+              <PersonalOrdersSection
+                lang={lang}
+                orders={customOrders}
+                installedMods={boot.state.installedMods}
+                enabledIds={enabledIds}
+                busyId={busyId}
+                progress={progress}
+                fmRunning={boot.fmRunning}
+                onInstallOrder={onInstallCustomOrder}
+                onRefreshOrders={onRefreshCustomOrders}
+                onOpenInstalled={(modId) => onSelectModId(modId)}
+              />
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {allEntries.map((entry) => {
@@ -996,6 +1566,16 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                     <span className="font-label text-[11px] font-extrabold uppercase tracking-wider px-3 py-0.5 rounded-full bg-[var(--accent)] text-white">
                       FM27 · v{displayVer}
                     </span>
+                    {isBetaItem && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-violet-500/30 border border-violet-400/50 text-[10px] font-extrabold uppercase tracking-wider text-violet-100">
+                        BETA
+                      </span>
+                    )}
+                    {isEarlyAccessItem && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent)]/30 border border-[var(--accent)]/60 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                        {planTierLabel(selectedCatalog?.minTier ?? "pro", lang === "tr")}
+                      </span>
+                    )}
                     {(selectedInstalled?.multiFmGraphics ?? selectedCatalog?.multiFmGraphics) ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-3 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/45 text-sky-200">
                         {lang === "tr" ? "Çoklu FM Uyumlu" : "FM27 + FM26/24/23/22"}
@@ -1056,7 +1636,7 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                         </button>
                       );
                     })()}
-                    <div className="relative inline-flex items-stretch">
+                    <div ref={launchMenuRef} className="relative inline-flex items-stretch">
                       <button
                         onClick={() => onPlay(activeLaunchGame?.id)}
                         disabled={boot.fmRunning}
@@ -1128,6 +1708,39 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                   <span className="px-6 py-2.5 rounded-full bg-white/[0.04] border border-white/10 text-xs font-display font-bold uppercase tracking-wider text-[var(--text-muted)]">
                     {getMacOsGuide(lang).comingSoonBadge}
                   </span>
+                ) : isLockedByTier && selectedCatalog ? (
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="px-4 py-2.5 rounded-full bg-white/[0.06] border border-[var(--accent)]/40 text-white font-display font-bold text-xs flex items-center gap-2">
+                      <Lock className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                      <span>
+                        {lang === "tr"
+                          ? `Pro: Bugün · Supporter: +21. gün · Herkes: ${formatReleaseDate(selectedCatalog.publicReleaseAt)}`
+                          : `Pro: Today · Supporter: Day 21 · Public: ${formatReleaseDate(selectedCatalog.publicReleaseAt)}`}
+                      </span>
+                    </span>
+                    <button
+                      onClick={() => {
+                        if (onOpenProPlans) {
+                          onOpenProPlans();
+                        } else {
+                          void api.openExternal(FMREDUX_PRO_URL);
+                        }
+                      }}
+                      className="fmredux-launch-btn px-4 py-2.5 rounded-full text-white text-xs font-display font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      {lang === "tr" ? "Erken Erişim Al" : "Get Early Access"}
+                    </button>
+                    {onOpenRedeem && (
+                      <button
+                        onClick={onOpenRedeem}
+                        className="px-4 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-white text-xs font-display font-bold flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        {lang === "tr" ? "Kod Aktive Et" : "Redeem Code"}
+                      </button>
+                    )}
+                  </div>
                 ) : selectedCatalog?.status === "coming_soon" ? (
                   <span className="px-6 py-2.5 rounded-full bg-white/[0.04] border border-white/10 text-xs font-display font-bold uppercase tracking-wider text-[var(--text-muted)]">
                     {t.store.comingSoon}
@@ -1163,15 +1776,6 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                             >
                               <X className="w-3.5 h-3.5" />
                               {lang === "tr" ? "İptal" : "Cancel"}
-                            </button>
-                          )}
-                          {progress?.speedLimited && (
-                            <button
-                              onClick={() => void api.openExternal(FMREDUX_PATREON_URL)}
-                              title={lang === "tr" ? "Patreon veya Shopier ile sınırsız hız aç" : "Unlock unlimited speed via Patreon or Shopier"}
-                              className="px-3.5 py-2.5 rounded-full bg-[var(--accent)]/20 hover:bg-[var(--accent)]/35 border border-[var(--accent)]/45 text-white font-display font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-                            >
-                              ⚡ {lang === "tr" ? "Hızlandır (2 MB/s)" : "Boost Speed (2 MB/s)"}
                             </button>
                           )}
                         </>
@@ -1227,6 +1831,24 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
+                {isGraphicsPack && selectedInstalled && onClearFmCache && (
+                  <button
+                    disabled={boot.fmRunning || quickBusy === "gfx-cache"}
+                    onClick={async () => {
+                      setQuickBusy("gfx-cache");
+                      try {
+                        await onClearFmCache();
+                      } finally {
+                        setQuickBusy(null);
+                      }
+                    }}
+                    title={lang === "tr" ? "Yüz, logo veya forma görünmüyorsa FM27 grafik önbelleğini temizle" : "Clear FM27 graphics cache if packs don't show up"}
+                    className="px-3.5 py-2 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-semibold text-amber-200 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-45"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {lang === "tr" ? "Önbelleği Temizle" : "Clear Cache"}
+                  </button>
+                )}
                 {isBroadcastUi && (
                   <button
                     onClick={() => setSubTab("manager")}
@@ -1247,6 +1869,17 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                   >
                     <Sliders className="w-3.5 h-3.5 text-[var(--accent)]" />
                     {t.library.tabConfig}
+                  </button>
+                )}
+                {activeShowcaseSlide?.xPostUrl && (
+                  <button
+                    onClick={() =>
+                      api.openExternal(activeShowcaseSlide.xPostUrl!).catch(() => {})
+                    }
+                    className="px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-white flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    {lang === "tr" ? "X'te Videoyu İzle" : "Watch on X"}
                   </button>
                 )}
                 {(selectedInstalled?.supportUrl ?? selectedCatalog?.supportUrl) && (
@@ -1357,6 +1990,11 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                     label: t.extra.managerProfile,
                     show: isBroadcastUi,
                   },
+                  {
+                    id: "stadiums",
+                    label: lang === "tr" ? "Stadyum Eşleştirme" : "Stadium Mapping",
+                    show: isStadiumsMod,
+                  },
                 ] as const
               )
                 .filter((tb) => tb.show)
@@ -1378,7 +2016,59 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
             {/* 4. Sub-Tab Content (Open Steam Editorial Flow) */}
             <div className="px-7 py-7 max-w-6xl space-y-6">
               {(selectedCatalog?.executesCode || selectedActiveVer?.manifest.executesCode) &&
+                boot.state.gameDir.trim().length > 0 &&
+                boot.bepinex.proxyConflict && (
+                  <div className="p-4 rounded-2xl bg-red-500/12 border border-red-500/35 text-xs text-red-200 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-2.5">
+                      <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                      <span>
+                        {lang === "tr"
+                          ? "DLL Proxy Çakışması (winhttp.dll / version.dll) algılandı — bu modun yüklenmesi için tek tıkla düzelt."
+                          : "DLL Proxy Conflict (winhttp.dll / version.dll) detected — fix in one click so this mod loads cleanly."}
+                      </span>
+                    </div>
+                    {onFixBepInExProxy && (
+                      <button
+                        disabled={busyId === "bep" || boot.fmRunning}
+                        onClick={() => void onFixBepInExProxy()}
+                        className="px-4 py-1.5 rounded-full bg-red-500 hover:bg-red-400 text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        {t.settings.bepFixProxyBtn}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+              {(selectedCatalog?.executesCode || selectedActiveVer?.manifest.executesCode) &&
+                boot.state.gameDir.trim().length > 0 &&
+                !boot.bepinex.proxyConflict &&
+                boot.bepinex.doorstopOk &&
+                !boot.bepinex.doorstopEnabled && (
+                  <div className="p-4 rounded-2xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-2.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>
+                        {lang === "tr"
+                          ? "Doorstop başlatıcısı pasif — bu kod modunun çalışması için tek tıkla etkinleştir."
+                          : "Doorstop loader is disabled — enable it in one click for this mod to run."}
+                      </span>
+                    </div>
+                    {onEnableDoorstop && (
+                      <button
+                        disabled={busyId === "bep" || boot.fmRunning}
+                        onClick={() => void onEnableDoorstop()}
+                        className="fmredux-launch-btn px-4 py-1.5 rounded-full text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        {t.settings.bepEnableDoorstopBtn}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+              {(selectedCatalog?.executesCode || selectedActiveVer?.manifest.executesCode) &&
                 !boot.bepinex.installed &&
+                !boot.bepinex.proxyConflict &&
+                !(boot.bepinex.doorstopOk && !boot.bepinex.doorstopEnabled) &&
                 boot.state.gameDir.trim().length > 0 && (
                   <div className="p-4 rounded-2xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-2.5">
@@ -1428,33 +2118,141 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                 boot.state.gameDir.trim().length > 0 && (
                   <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1">
-                      <div className="font-bold text-white">
-                        {lang === "tr"
-                          ? "Real Name Fix — Doğrudan Kurulum & Kariyer Notu"
-                          : "Real Name Fix — Direct Patch & Save Note"}
+                      <div className="font-bold text-white flex items-center gap-2 flex-wrap">
+                        <span>
+                          {lang === "tr"
+                            ? "Real Name Fix — Doğrudan Kurulum & Kariyer Notu"
+                            : "Real Name Fix — Direct Patch & Save Note"}
+                        </span>
+                        {rnfInstalled && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold">
+                            {lang === "tr" ? "Uygulandı" : "Applied"}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-sky-200/90 leading-relaxed">
                         {lang === "tr"
-                          ? "BepInEx kurulu değilse sağdaki butonla doğrudan oyun dosyalarına tek tıkla uygulayabilirsin. Kulüp ve lig isimleri mevcut kariyerde de düzelir; Almanya/Japonya milli takımları yeni kariyerde tam oturur."
-                          : "If BepInEx is not installed, click the button to patch FM27 database files directly in one click. Club & league names update in existing saves; Germany/Japan national teams take full effect in new saves."}
+                          ? "BepInEx kurulu değilse sağdaki butonla doğrudan oyun dosyalarına tek tıkla uygulayabilir veya geri alabilirsin. Kulüp ve lig isimleri mevcut kariyerde de düzelir; Almanya/Japonya milli takımları yeni kariyerde tam oturur."
+                          : "If BepInEx is not installed, use the button to apply or restore the FM27 database patch directly. Club & league names update in existing saves; Germany/Japan national teams take full effect in new saves."}
                       </div>
                     </div>
                     <button
-                      disabled={boot.fmRunning}
+                      disabled={boot.fmRunning || quickBusy === "rnf"}
                       onClick={async () => {
+                        setQuickBusy("rnf");
                         try {
-                          const msg = await api.toggleRealNameFix(true);
+                          const next = !rnfInstalled;
+                          const msg = await api.toggleRealNameFix(next);
+                          setRnfInstalled(next);
                           onToast(msg);
                         } catch (e) {
                           onToast(String(e));
+                        } finally {
+                          setQuickBusy(null);
                         }
                       }}
-                      className="px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-45 transition"
+                      className={`px-4 py-2 rounded-full text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-45 transition ${
+                        rnfInstalled
+                          ? "bg-white/[0.10] hover:bg-red-500/30 border border-white/15"
+                          : "bg-sky-500 hover:bg-sky-400"
+                      }`}
                     >
-                      {t.settings.rnfInstall}
+                      {rnfInstalled ? t.settings.rnfRestore : t.settings.rnfInstall}
                     </button>
                   </div>
                 )}
+
+              {requiredModDeps.map((dep) => {
+                const depInstalled = boot.state.installedMods.find(
+                  (m) => m.id.toLowerCase() === dep.id.toLowerCase()
+                );
+                const depCatalog = catalog.find(
+                  (c) => c.id.toLowerCase() === dep.id.toLowerCase()
+                );
+                const depName =
+                  depInstalled?.name ??
+                  depCatalog?.name ??
+                  (dep.id === "fmredux.broadcast-ui"
+                    ? "FMRedux TV Yayın Paketi"
+                    : dep.id);
+                const depEnabled = depInstalled
+                  ? enabledIds.includes(depInstalled.id)
+                  : false;
+                const depCompat = depInstalled
+                  ? satisfiesVersionReq(depInstalled.activeVersion, dep.version)
+                  : false;
+                const reqLabel = dep.version ? ` (${dep.version})` : "";
+
+                if (depInstalled && depEnabled && depCompat) {
+                  return (
+                    <div
+                      key={dep.id}
+                      className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+                        <span className="truncate">
+                          {lang === "tr"
+                            ? `${depName} v${depInstalled.activeVersion} köprüsü bağlı ve hazır.`
+                            : `${depName} v${depInstalled.activeVersion} bridge connected and ready.`}
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => onSelectModId(depInstalled.id)}
+                        className="px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-100 text-[11px] font-bold shrink-0 cursor-pointer"
+                      >
+                        {lang === "tr" ? "Aç" : "Open"}
+                      </button>
+                    </div>
+                  );
+                }
+
+                const issueText = !depInstalled
+                  ? lang === "tr"
+                    ? `Bu eklenti için ${depName}${reqLabel} kurulu olmalıdır.`
+                    : `Requires ${depName}${reqLabel} to be installed.`
+                  : !depCompat
+                    ? lang === "tr"
+                      ? `${depName} v${depInstalled.activeVersion} kurulu; bu eklenti için ${dep.version} veya üzeri gerekiyor.`
+                      : `${depName} v${depInstalled.activeVersion} is installed; ${dep.version} or newer is required.`
+                    : lang === "tr"
+                      ? `${depName} kurulu ancak kapalı. Eklentinin çalışması için aktif edilmesi gerekiyor.`
+                      : `${depName} is installed but disabled. Enable it for this add-on to work.`;
+
+                return (
+                  <div
+                    key={dep.id}
+                    className="p-4 rounded-2xl bg-amber-500/12 border border-amber-400/35 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span>{issueText}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {depInstalled && depCompat && !depEnabled && (
+                        <button
+                          onClick={() => onToggleMod(depInstalled.id, true)}
+                          className="fmredux-launch-btn px-4 py-1.5 rounded-full text-white text-xs font-bold cursor-pointer"
+                        >
+                          {lang === "tr" ? "Aktif Et" : "Enable"}
+                        </button>
+                      )}
+                      <button
+                        onClick={() => onSelectModId(depInstalled?.id ?? dep.id)}
+                        className="px-4 py-1.5 rounded-full bg-white/[0.10] hover:bg-white/[0.18] border border-white/15 text-white text-xs font-bold cursor-pointer"
+                      >
+                        {dep.id === "fmredux.broadcast-ui"
+                          ? lang === "tr"
+                            ? "TV Yayın Paketi'ni Aç"
+                            : "Open Broadcast UI"
+                          : lang === "tr"
+                            ? "Modu Aç"
+                            : "Open Mod"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
 
               {boot.conflicts.length > 0 && (
                 <div className="p-4 rounded-2xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 flex items-center gap-2.5">
@@ -1484,6 +2282,577 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                       )}
                     </section>
 
+                    {isSpikerMod && selectedInstalled && (
+                      <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                          <div className="font-label text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
+                            {lang === "tr"
+                              ? "Hızlı Spiker & Performans Kontrolü"
+                              : "Quick Commentary & Performance"}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--text-secondary)]">
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              F9 {lang === "tr" ? "Menü" : "Menu"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              0 {lang === "tr" ? "Sessize Al" : "Mute"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              F7 {lang === "tr" ? "Jenerik" : "Intro"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {t.settings.spikerModeTitle}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              { label: t.settings.spikerSolo, val: 0 },
+                              { label: t.settings.spikerLow, val: 0.5 },
+                              { label: t.settings.spikerNormal, val: 1.0 },
+                              { label: t.settings.spikerHigh, val: 2.0 },
+                            ].map((opt) => {
+                              const active = Math.abs(inlineNihat - opt.val) < 0.15;
+                              return (
+                                <button
+                                  key={opt.val}
+                                  disabled={quickBusy === "spiker"}
+                                  onClick={async () => {
+                                    setQuickBusy("spiker");
+                                    try {
+                                      const msg = await api.setCommentatorMode(opt.val);
+                                      setInlineNihat(opt.val);
+                                      onToast(msg);
+                                    } catch (e) {
+                                      onToast(String(e));
+                                    } finally {
+                                      setQuickBusy(null);
+                                    }
+                                  }}
+                                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                    active
+                                      ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                      : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 pt-1">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {t.settings.perfProfileTitle}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {(["Lite", "Standard", "Ultra"] as const).map((p) => {
+                              const active = inlinePerf === p;
+                              return (
+                                <button
+                                  key={p}
+                                  disabled={quickBusy === "perf"}
+                                  onClick={async () => {
+                                    setQuickBusy("perf");
+                                    try {
+                                      const msg = await api.applyPerformanceProfile(p);
+                                      setInlinePerf(p);
+                                      onToast(msg);
+                                    } catch (e) {
+                                      onToast(String(e));
+                                    } finally {
+                                      setQuickBusy(null);
+                                    }
+                                  }}
+                                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                    active
+                                      ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                      : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                  }`}
+                                >
+                                  {p === "Lite"
+                                    ? t.settings.perfLite
+                                    : p === "Standard"
+                                      ? t.settings.perfStandard
+                                      : t.settings.perfUltra}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {boot.state.gameDir.trim().length > 0 && selectedActiveVer?.manifest.configFile && (
+                          <>
+                            <div className="space-y-2 pt-1">
+                              <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                                {lang === "tr" ? "Yayın Temposu (v7)" : "Broadcast Tempo (v7)"}
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {[
+                                  { v: "NonStop", tr: "Kesintisiz TV", en: "Non-Stop TV" },
+                                  { v: "Balanced", tr: "Dengeli", en: "Balanced" },
+                                  { v: "CriticalOnly", tr: "Sadece Kritik", en: "Critical Only" },
+                                ].map((opt) => {
+                                  const curTempo = cfgVals["Playback::CommentaryTempo"] ?? "Balanced";
+                                  const active = curTempo.toLowerCase() === opt.v.toLowerCase();
+                                  return (
+                                    <button
+                                      key={opt.v}
+                                      disabled={quickBusy === "spiker-tempo"}
+                                      onClick={() =>
+                                        void saveInlineCfgEntries(
+                                          [{ section: "Playback", key: "CommentaryTempo", value: opt.v }],
+                                          "spiker-tempo"
+                                        )
+                                      }
+                                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                        active
+                                          ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                          : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                      }`}
+                                    >
+                                      {lang === "tr" ? opt.tr : opt.en}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {[
+                                { v: "tr", tr: "Dil: Türkçe", en: "Lang: Turkish" },
+                                { v: "en", tr: "Dil: English", en: "Lang: English" },
+                              ].map((opt) => {
+                                const curLang = (cfgVals["General::Language"] ?? "tr").toLowerCase();
+                                const active = curLang === opt.v;
+                                return (
+                                  <button
+                                    key={opt.v}
+                                    disabled={quickBusy === "spiker-lang"}
+                                    onClick={() =>
+                                      void saveInlineCfgEntries(
+                                        [{ section: "General", key: "Language", value: opt.v }],
+                                        "spiker-lang"
+                                      )
+                                    }
+                                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                      active
+                                        ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                        : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                    }`}
+                                  >
+                                    {lang === "tr" ? opt.tr : opt.en}
+                                  </button>
+                                );
+                              })}
+                              {(() => {
+                                const raw = (cfgVals["General::HideVanillaSubtitleBar"] ?? "true").toLowerCase();
+                                const isOn = raw === "true" || raw === "1";
+                                return (
+                                  <button
+                                    disabled={quickBusy === "spiker-sub"}
+                                    onClick={() =>
+                                      void saveInlineCfgEntries(
+                                        [
+                                          {
+                                            section: "General",
+                                            key: "HideVanillaSubtitleBar",
+                                            value: isOn ? "false" : "true",
+                                          },
+                                        ],
+                                        "spiker-sub"
+                                      )
+                                    }
+                                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer disabled:opacity-45 ${
+                                      isOn
+                                        ? "bg-emerald-500/18 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/25"
+                                        : "bg-white/[0.05] border-white/10 text-[var(--text-muted)] hover:text-white"
+                                    }`}
+                                  >
+                                    {isOn ? "✓ " : ""}
+                                    {lang === "tr"
+                                      ? "FM27 Altyazı Çubuğunu Gizle"
+                                      : "Hide FM27 Subtitle Bar"}
+                                  </button>
+                                );
+                              })()}
+                            </div>
+                          </>
+                        )}
+                      </section>
+                    )}
+
+                    {isTvBroadcastMod && selectedInstalled && (
+                      <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                          <div className="font-label text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
+                            {lang === "tr"
+                              ? "TV Yayın Kontrolleri & Kısayollar"
+                              : "Broadcast Controls & Hotkeys"}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--text-secondary)] flex-wrap">
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              F6 {lang === "tr" ? "Maç Önü Kartlar" : "Pre-Match Cards"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              F7 {lang === "tr" ? "TV Jenerik" : "TV Intro"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              F8 {lang === "tr" ? "Canlı Bantlar" : "Live Banners"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              Ctrl+F7/F8 {lang === "tr" ? "Drama Test" : "Drama Test"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {t.settings.perfProfileTitle}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {(["Lite", "Standard", "Ultra"] as const).map((p) => {
+                              const active = inlinePerf === p;
+                              return (
+                                <button
+                                  key={p}
+                                  disabled={quickBusy === "perf"}
+                                  onClick={async () => {
+                                    setQuickBusy("perf");
+                                    try {
+                                      const msg = await api.applyPerformanceProfile(p);
+                                      setInlinePerf(p);
+                                      onToast(msg);
+                                    } catch (e) {
+                                      onToast(String(e));
+                                    } finally {
+                                      setQuickBusy(null);
+                                    }
+                                  }}
+                                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                    active
+                                      ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                      : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                  }`}
+                                >
+                                  {p === "Lite"
+                                    ? t.settings.perfLite
+                                    : p === "Standard"
+                                      ? t.settings.perfStandard
+                                      : t.settings.perfUltra}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {boot.state.gameDir.trim().length > 0 && (
+                          <>
+                            <div className="space-y-2">
+                              <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                                {lang === "tr"
+                                  ? "Turnuva Skorbord Teması (8 Turnuva)"
+                                  : "Tournament Scoreboard Theme (8 Competitions)"}
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {[
+                                  { v: "Auto", tr: "Otomatik", en: "Auto" },
+                                  { v: "superlig", tr: "Süper Lig", en: "Süper Lig" },
+                                  { v: "lig1", tr: "1. Lig", en: "1. Lig" },
+                                  { v: "lig2", tr: "2. Lig", en: "2. Lig" },
+                                  { v: "lig3", tr: "3. Lig", en: "3. Lig" },
+                                  { v: "bal", tr: "BAL", en: "BAL" },
+                                  { v: "ztk", tr: "ZTK", en: "ZTK" },
+                                  { v: "superkupa", tr: "Süper Kupa", en: "Super Cup" },
+                                  { v: "friendly", tr: "Hazırlık", en: "Friendly" },
+                                ].map((opt) => {
+                                  const curTheme = cfgVals["General::ForceTheme"] ?? "Auto";
+                                  const active = curTheme.toLowerCase() === opt.v.toLowerCase();
+                                  return (
+                                    <button
+                                      key={opt.v}
+                                      disabled={quickBusy === "bui-theme"}
+                                      onClick={() =>
+                                        void saveInlineCfgEntries(
+                                          [{ section: "General", key: "ForceTheme", value: opt.v }],
+                                          "bui-theme"
+                                        )
+                                      }
+                                      className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                        active
+                                          ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                          : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                      }`}
+                                    >
+                                      {lang === "tr" ? opt.tr : opt.en}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="space-y-2">
+                              <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                                {lang === "tr" ? "Sağ Üst Kanal Logosu" : "Top-Right Channel Bug"}
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {[
+                                  { v: "Auto", tr: "Otomatik", en: "Auto" },
+                                  { v: "bein", tr: "beIN", en: "beIN" },
+                                  { v: "trtspor", tr: "TRT Spor", en: "TRT Spor" },
+                                  { v: "htspor", tr: "HT Spor", en: "HT Spor" },
+                                  { v: "sifirtv", tr: "Sıfır TV", en: "Sıfır TV" },
+                                  { v: "atv", tr: "ATV", en: "ATV" },
+                                  { v: "tff", tr: "TFF", en: "TFF" },
+                                  { v: "fmredux", tr: "FMRedux", en: "FMRedux" },
+                                  { v: "off", tr: "Kapalı", en: "Off" },
+                                ].map((opt) => {
+                                  const curBug = cfgVals["General::ChannelBug"] ?? "Auto";
+                                  const active = curBug.toLowerCase() === opt.v.toLowerCase();
+                                  return (
+                                    <button
+                                      key={opt.v}
+                                      disabled={quickBusy === "bui-bug"}
+                                      onClick={() =>
+                                        void saveInlineCfgEntries(
+                                          [{ section: "General", key: "ChannelBug", value: opt.v }],
+                                          "bui-bug"
+                                        )
+                                      }
+                                      className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                        active
+                                          ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                          : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                      }`}
+                                    >
+                                      {lang === "tr" ? opt.tr : opt.en}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="space-y-2">
+                              <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                                {lang === "tr" ? "Canlı Yayın Ekstraları" : "Live Broadcast Extras"}
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {[
+                                  {
+                                    section: "Broadcast",
+                                    key: "EnableOtherMatchGoalAlerts",
+                                    tr: "Diğer Saha Gol Haberleri",
+                                    en: "Other-Match Goal Alerts",
+                                  },
+                                  {
+                                    section: "Broadcast",
+                                    key: "EnableOtherMatchTableChain",
+                                    tr: "Canlı Puan Durumu Zinciri",
+                                    en: "Live Table Chain",
+                                  },
+                                  {
+                                    section: "EasterEggs",
+                                    key: "Enabled",
+                                    tr: "FB / BJK 80'+ Maç Sonu Draması",
+                                    en: "FB / BJK 80'+ Full-Time Drama",
+                                  },
+                                ].map((item) => {
+                                  const raw = (cfgVals[`${item.section}::${item.key}`] ?? "true").toLowerCase();
+                                  const isOn = raw === "true" || raw === "1";
+                                  return (
+                                    <button
+                                      key={`${item.section}::${item.key}`}
+                                      disabled={quickBusy === `bui-${item.key}`}
+                                      onClick={() =>
+                                        void saveInlineCfgEntries(
+                                          [
+                                            {
+                                              section: item.section,
+                                              key: item.key,
+                                              value: isOn ? "false" : "true",
+                                            },
+                                          ],
+                                          `bui-${item.key}`
+                                        )
+                                      }
+                                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer disabled:opacity-45 ${
+                                        isOn
+                                          ? "bg-emerald-500/18 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/25"
+                                          : "bg-white/[0.05] border-white/10 text-[var(--text-muted)] hover:text-white"
+                                      }`}
+                                    >
+                                      {isOn ? "✓ " : ""}
+                                      {lang === "tr" ? item.tr : item.en}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </>
+                        )}
+
+                        {hasModularCompanion && (
+                          <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="text-[var(--text-secondary)]">
+                              {lang === "tr"
+                                ? "Süper Lig için V0–V10 modüler skorbord eklentisi hazır."
+                                : "Modular V0–V10 Süper Lig scoreboard add-on is available."}
+                            </span>
+                            <button
+                              onClick={() => onSelectModId("fmredux.modular-scoreboard")}
+                              className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/15 text-white font-bold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              {lang === "tr"
+                                ? "Modüler Skorbord'a Git"
+                                : "Open Modular Scoreboard"}
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </section>
+                    )}
+
+                    {isModularScoreboardMod && selectedInstalled && (
+                      <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                          <div className="font-label text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
+                            {lang === "tr"
+                              ? "Modüler Süper Lig Skorbord — Hızlı Şablon & Modüller"
+                              : "Modular Süper Lig Scoreboard — Presets & Modules"}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--text-secondary)] flex-wrap">
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              Ctrl+F9 {lang === "tr" ? "17 Modül Turu" : "17-Module Tour"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              Ctrl+Shift+F9 {lang === "tr" ? "V0–V10 Geçiş" : "V0–V10 Cycle"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {lang === "tr" ? "Yerleşim Şablonu (V0–V10)" : "Layout Preset (V0–V10)"}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {["V0", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10"].map((preset) => {
+                              const curPreset = (cfgVals["General::LayoutPreset"] ?? "V0").toUpperCase();
+                              const active = curPreset === preset;
+                              return (
+                                <button
+                                  key={preset}
+                                  disabled={quickBusy === "msb-preset"}
+                                  onClick={() =>
+                                    void saveInlineCfgEntries(
+                                      [{ section: "General", key: "LayoutPreset", value: preset }],
+                                      "msb-preset"
+                                    )
+                                  }
+                                  className={`px-3 py-1.5 rounded-full text-xs font-display font-bold transition cursor-pointer disabled:opacity-45 ${
+                                    active
+                                      ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                      : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {lang === "tr" ? "Skorbord Ölçeği" : "Scoreboard Scale"}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              { v: "0.60", num: 0.6, tr: "Mini (0.60)", en: "Mini (0.60)" },
+                              { v: "0.72", num: 0.72, tr: "Kompakt (0.72)", en: "Compact (0.72)" },
+                              { v: "0.83", num: 0.83, tr: "Varsayılan (0.83)", en: "Default (0.83)" },
+                              { v: "0.95", num: 0.95, tr: "Büyük (0.95)", en: "Large (0.95)" },
+                              { v: "1.05", num: 1.05, tr: "XL (1.05)", en: "XL (1.05)" },
+                            ].map((opt) => {
+                              const curScale = Number.parseFloat(cfgVals["General::Scale"] ?? "0.83");
+                              const active = !Number.isNaN(curScale) && Math.abs(curScale - opt.num) < 0.03;
+                              return (
+                                <button
+                                  key={opt.v}
+                                  disabled={quickBusy === "msb-scale"}
+                                  onClick={() =>
+                                    void saveInlineCfgEntries(
+                                      [{ section: "General", key: "Scale", value: opt.v }],
+                                      "msb-scale"
+                                    )
+                                  }
+                                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                    active
+                                      ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                      : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                  }`}
+                                >
+                                  {lang === "tr" ? opt.tr : opt.en}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {lang === "tr" ? "Canlı Skorbord Modülleri" : "Live Scoreboard Modules"}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              { key: "ShowPortraitsOnSub", tr: "Değişiklik Portreleri", en: "Sub Portraits" },
+                              { key: "ShowFeaturedPlayer", tr: "Dikkat Çeken Oyuncu", en: "Featured Player" },
+                              { key: "ShowCornersModule", tr: "Köşe Vuruşları", en: "Corners Module" },
+                              { key: "ShowPossessionAndShots", tr: "Topa Sahip Olma & Şut", en: "Possession & Shots" },
+                              { key: "ShowOtherMatchGoals", tr: "Diğer Saha Gol Haberleri", en: "Other-Match Goals" },
+                            ].map((modItem) => {
+                              const raw = (cfgVals[`Modules::${modItem.key}`] ?? "true").toLowerCase();
+                              const isOn = raw === "true" || raw === "1";
+                              return (
+                                <button
+                                  key={modItem.key}
+                                  disabled={quickBusy === `msb-${modItem.key}`}
+                                  onClick={() =>
+                                    void saveInlineCfgEntries(
+                                      [
+                                        {
+                                          section: "Modules",
+                                          key: modItem.key,
+                                          value: isOn ? "false" : "true",
+                                        },
+                                      ],
+                                      `msb-${modItem.key}`
+                                    )
+                                  }
+                                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer disabled:opacity-45 ${
+                                    isOn
+                                      ? "bg-emerald-500/18 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/25"
+                                      : "bg-white/[0.05] border-white/10 text-[var(--text-muted)] hover:text-white"
+                                  }`}
+                                >
+                                  {isOn ? "✓ " : ""}
+                                  {lang === "tr" ? modItem.tr : modItem.en}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed pt-1 border-t border-white/[0.06]">
+                          {lang === "tr"
+                            ? "Sadece Trendyol Süper Lig maçlarında otomatik devreye girer; diğer turnuvalarda TV Yayın Paketi skorbordu kalır. Kaydedilen ayarlar oyun açılışında uygulanır, maç içinde Ctrl+Shift+F9 ile V0–V10 arası canlı geçiş yapabilirsin."
+                            : "Activates automatically only in Trendyol Süper Lig matches; other tournaments keep Broadcast UI's scoreboard. Saved settings apply on launch, and Ctrl+Shift+F9 cycles V0–V10 live in-match."}
+                        </p>
+                      </section>
+                    )}
+
                     {isBroadcastUi && (
                       <section className="rounded-2xl bg-[var(--accent)]/10 border border-[var(--accent)]/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div className="flex items-center gap-3 min-w-0">
@@ -1505,6 +2874,365 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                         >
                           {t.extra.configurePhoto}
                         </button>
+                      </section>
+                    )}
+
+                    {isStadiumsMod && (
+                      <section className="rounded-2xl bg-[var(--accent)]/10 border border-[var(--accent)]/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-xl bg-[var(--accent)]/20 text-[var(--accent)] flex items-center justify-center shrink-0">
+                            <Building2 className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-display font-bold text-sm text-white flex items-center gap-2 flex-wrap">
+                              <span>
+                                {lang === "tr"
+                                  ? "Özel Stadyum Eşleştirme & Harici Mod Önceliği"
+                                  : "Custom Stadium Mapping & External Priority"}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-lg bg-white/[0.08] border border-white/15 text-[10px] font-bold text-white">
+                                F1 {lang === "tr" ? "Stadyum Paneli" : "Stadium Panel"}
+                              </span>
+                            </div>
+                            <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                              {lang === "tr"
+                                ? "ClubID / StadiumID eşleştirme, devre dışı kulüpler ve Tigrotto / BassyBoy öncelik ayarını oyunu kapatmadan yönet."
+                                : "Manage ClubID / StadiumID mappings, disabled clubs, and Tigrotto / BassyBoy priority with live hot-reload."}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => setSubTab("stadiums")}
+                          className="fmredux-launch-btn px-4 py-2 rounded-full text-white text-xs font-display font-bold shrink-0 cursor-pointer"
+                        >
+                          {lang === "tr" ? "Stadyum Eşleştirme" : "Stadium Mapping"}
+                        </button>
+                      </section>
+                    )}
+
+                    {isStadiumsMod && selectedInstalled && boot.state.gameDir.trim().length > 0 && (
+                      <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                          <div className="font-label text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
+                            {lang === "tr"
+                              ? "3D Stadyumlar — Hızlı Kalite, Yarışma & Performans"
+                              : "3D Stadiums — Quick Quality, Competition & Performance"}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--text-secondary)]">
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              F1 {lang === "tr" ? "Canlı Panel" : "Live Panel"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {lang === "tr" ? "3D Kalite Kademesi (LOD)" : "3D Quality Tier (LOD)"}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              { v: "low", tr: "Düşük (Yüksek FPS)", en: "Low (Max FPS)" },
+                              { v: "medium", tr: "Orta (Dengeli)", en: "Medium (Balanced)" },
+                              { v: "high", tr: "Yüksek (Tam PBR)", en: "High (Full PBR)" },
+                            ].map((opt) => {
+                              const cur = (cfgVals["General::QualityTier"] ?? "high").toLowerCase();
+                              const active = cur === opt.v;
+                              return (
+                                <button
+                                  key={opt.v}
+                                  disabled={quickBusy === "st-qual"}
+                                  onClick={() =>
+                                    void saveInlineCfgEntries(
+                                      [{ section: "General", key: "QualityTier", value: opt.v }],
+                                      "st-qual"
+                                    )
+                                  }
+                                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                    active
+                                      ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                      : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                  }`}
+                                >
+                                  {lang === "tr" ? opt.tr : opt.en}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {lang === "tr" ? "Yarışma LED & Skorbord Teması" : "Competition LED & Scoreboard Theme"}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              { v: "auto", tr: "Otomatik", en: "Auto" },
+                              { v: "superlig", tr: "Süper Lig", en: "Süper Lig" },
+                              { v: "ucl", tr: "UCL", en: "UCL" },
+                              { v: "uel", tr: "UEL", en: "UEL" },
+                              { v: "uecl", tr: "UECL", en: "UECL" },
+                              { v: "ztk", tr: "ZTK", en: "ZTK" },
+                              { v: "superkupa", tr: "Süper Kupa", en: "Super Cup" },
+                            ].map((opt) => {
+                              const cur = (cfgVals["General::ForceCompetitionTheme"] ?? "auto").toLowerCase();
+                              const active = cur === opt.v;
+                              return (
+                                <button
+                                  key={opt.v}
+                                  disabled={quickBusy === "st-comp"}
+                                  onClick={() =>
+                                    void saveInlineCfgEntries(
+                                      [{ section: "General", key: "ForceCompetitionTheme", value: opt.v }],
+                                      "st-comp"
+                                    )
+                                  }
+                                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                    active
+                                      ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                      : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                  }`}
+                                >
+                                  {lang === "tr" ? opt.tr : opt.en}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {lang === "tr" ? "3D Maç Hedef FPS Kilidi" : "3D Match Target FPS Cap"}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              { v: "0", tr: "Oyun Varsayılanı (60)", en: "Game Default (60)" },
+                              { v: "80", tr: "80 FPS (Önerilen)", en: "80 FPS (Recommended)" },
+                              { v: "120", tr: "120 FPS", en: "120 FPS" },
+                              { v: "144", tr: "144 FPS", en: "144 FPS" },
+                            ].map((opt) => {
+                              const cur = (cfgVals["Performance::MatchTargetFps"] ?? "80").trim();
+                              const active = cur === opt.v;
+                              return (
+                                <button
+                                  key={opt.v}
+                                  disabled={quickBusy === "st-fps"}
+                                  onClick={() =>
+                                    void saveInlineCfgEntries(
+                                      [{ section: "Performance", key: "MatchTargetFps", value: opt.v }],
+                                      "st-fps"
+                                    )
+                                  }
+                                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                    active
+                                      ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                      : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                  }`}
+                                >
+                                  {lang === "tr" ? opt.tr : opt.en}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {[
+                            { section: "Choreo", key: "EnableChoreo", def: "true", tr: "Tribün Koreografileri", en: "Crowd Choreographies" },
+                            { section: "Stadium", key: "AnimateLedBoards", def: "true", tr: "Kayan LED Panolar", en: "Animated LED Boards" },
+                            { section: "Performance", key: "UnlockVSyncInMatch", def: "true", tr: "Maçta vSync Kaldır", en: "Unlock vSync in Match" },
+                            { section: "General", key: "SkipNormalMapsForFps", def: "false", tr: "Normal Map Kapat (+FPS)", en: "Skip Normal Maps (+FPS)" },
+                          ].map((item) => {
+                            const raw = (cfgVals[`${item.section}::${item.key}`] ?? item.def).toLowerCase();
+                            const isOn = raw === "true" || raw === "1";
+                            return (
+                              <button
+                                key={`${item.section}::${item.key}`}
+                                disabled={quickBusy === `st-${item.key}`}
+                                onClick={() =>
+                                  void saveInlineCfgEntries(
+                                    [{ section: item.section, key: item.key, value: isOn ? "false" : "true" }],
+                                    `st-${item.key}`
+                                  )
+                                }
+                                className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer disabled:opacity-45 ${
+                                  isOn
+                                    ? "bg-emerald-500/18 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/25"
+                                    : "bg-white/[0.05] border-white/10 text-[var(--text-muted)] hover:text-white"
+                                }`}
+                              >
+                                {isOn ? "✓ " : ""}
+                                {lang === "tr" ? item.tr : item.en}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
+
+                    {isAtmosferMod && selectedInstalled && boot.state.gameDir.trim().length > 0 && (
+                      <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                          <div className="font-label text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
+                            {lang === "tr"
+                              ? "Süper Lig Atmosfer — Hızlı Ses & Seremoni Kontrolleri"
+                              : "Süper Lig Atmosphere — Quick Audio & Ceremony Controls"}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--text-secondary)]">
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              F3 {lang === "tr" ? "Canlı Mikser" : "Live Mixer"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {lang === "tr" ? "Ana Atmosfer Ses Profili" : "Master Atmosphere Volume Profile"}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              { v: "0.16", num: 0.16, tr: "Kısık (0.16)", en: "Subtle (0.16)" },
+                              { v: "0.24", num: 0.24, tr: "Dengeli (0.24 · Önerilen)", en: "Balanced (0.24 · Recommended)" },
+                              { v: "0.40", num: 0.4, tr: "Canlı Tribün (0.40)", en: "Loud Crowd (0.40)" },
+                              { v: "0.60", num: 0.6, tr: "Stadyum Modu (0.60)", en: "Stadium Blast (0.60)" },
+                            ].map((opt) => {
+                              const cur = Number.parseFloat(cfgVals["Audio::MasterVolume"] ?? "0.24");
+                              const active = !Number.isNaN(cur) && Math.abs(cur - opt.num) < 0.04;
+                              return (
+                                <button
+                                  key={opt.v}
+                                  disabled={quickBusy === "atm-vol"}
+                                  onClick={() =>
+                                    void saveInlineCfgEntries(
+                                      [{ section: "Audio", key: "MasterVolume", value: opt.v }],
+                                      "atm-vol"
+                                    )
+                                  }
+                                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer disabled:opacity-45 ${
+                                    active
+                                      ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_-6px_var(--accent-glow)]"
+                                      : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[var(--text-secondary)] hover:text-white"
+                                  }`}
+                                >
+                                  {lang === "tr" ? opt.tr : opt.en}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {lang === "tr" ? "Maç Günü & Seremoni Anahtarları" : "Matchday & Ceremony Toggles"}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              { section: "Matchday", key: "EnableIstiklalMarsi", def: "true", tr: "İstiklal Marşı (TR Resmi)", en: "National Anthem (TR Official)" },
+                              { section: "Matchday", key: "EnableIntroFullMatch", def: "true", tr: "Giriş İlk 30s Tam Maç", en: "First 30s Full Match Intro" },
+                              { section: "Matchday", key: "EnableVictoryKaleArkasi", def: "true", tr: "Galibiyet Kale Arkası", en: "Victory End-Stand Celebration" },
+                              { section: "Audio", key: "MuteFM27NativeCrowd", def: "true", tr: "FM27 Native Tribünü Sustur", en: "Mute Vanilla FM27 Crowd" },
+                              { section: "Developer", key: "DevDebugPanel", def: "true", tr: "F3 Canlı Ses Mikseri", en: "F3 Live Audio Mixer" },
+                            ].map((item) => {
+                              const raw = (cfgVals[`${item.section}::${item.key}`] ?? item.def).toLowerCase();
+                              const isOn = raw === "true" || raw === "1";
+                              return (
+                                <button
+                                  key={`${item.section}::${item.key}`}
+                                  disabled={quickBusy === `atm-${item.key}`}
+                                  onClick={() =>
+                                    void saveInlineCfgEntries(
+                                      [{ section: item.section, key: item.key, value: isOn ? "false" : "true" }],
+                                      `atm-${item.key}`
+                                    )
+                                  }
+                                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer disabled:opacity-45 ${
+                                    isOn
+                                      ? "bg-emerald-500/18 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/25"
+                                      : "bg-white/[0.05] border-white/10 text-[var(--text-muted)] hover:text-white"
+                                  }`}
+                                >
+                                  {isOn ? "✓ " : ""}
+                                  {lang === "tr" ? item.tr : item.en}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </section>
+                    )}
+
+                    {isPitchWeatherMod && (
+                      <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                          <div className="font-label text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
+                            {lang === "tr"
+                              ? "Real Pitch & Weather — Oyun İçi Canlı Kısayollar"
+                              : "Real Pitch & Weather — Live In-Game Hotkeys"}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--text-secondary)] flex-wrap">
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              F2 {lang === "tr" ? "Panel" : "Panel"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              Shift+F2 {lang === "tr" ? "Vanilya A/B" : "Vanilla A/B"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              F4 {lang === "tr" ? "Vitrin Turu" : "Showcase"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-white">
+                              Ctrl+F4 {lang === "tr" ? "Etiket Gizle" : "Hide Label"}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                          {lang === "tr"
+                            ? "Tüm 12 biçim deseni, 7 yayın 3D LUT renk profili, dinamik yağmur/kar/sis ve canlı ayak izi ayarları maç içinde F2 panelinden anlık değiştirilir ve pitch_weather_config.json içine otomatik kaydedilir."
+                            : "All 12 mower patterns, 7 broadcast 3D LUT color grades, dynamic rain/snow/fog, and live footprint controls adjust instantaneously via the in-game F2 panel and auto-save to pitch_weather_config.json."}
+                        </p>
+                      </section>
+                    )}
+
+                    {isClubHudMod && selectedInstalled && boot.state.gameDir.trim().length > 0 && (
+                      <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                          <div className="font-label text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
+                            {lang === "tr"
+                              ? "Club HUD — Hızlı Görünüm & Kupa Ayarları"
+                              : "Club HUD — Quick Display & Trophy Settings"}
+                          </div>
+                          <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-[10px] font-bold text-white">
+                            F10 {lang === "tr" ? "Mod Geçişi" : "Cycle Mode"}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {[
+                            { section: "General", key: "Enabled", def: "true", tr: "Club HUD Aktif", en: "Club HUD Enabled" },
+                            { section: "General", key: "OnlyOnTransferAndPlayerScreens", def: "true", tr: "Akıllı Mod (Transfer & Oyuncu)", en: "Smart Mode (Transfer & Player)" },
+                            { section: "Trophies", key: "EnableRealTrophyImages", def: "true", tr: "Gerçek Kupa Görselleri", en: "Real Trophy Images" },
+                          ].map((item) => {
+                            const raw = (cfgVals[`${item.section}::${item.key}`] ?? item.def).toLowerCase();
+                            const isOn = raw === "true" || raw === "1";
+                            return (
+                              <button
+                                key={`${item.section}::${item.key}`}
+                                disabled={quickBusy === `hud-${item.key}`}
+                                onClick={() =>
+                                  void saveInlineCfgEntries(
+                                    [{ section: item.section, key: item.key, value: isOn ? "false" : "true" }],
+                                    `hud-${item.key}`
+                                  )
+                                }
+                                className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer disabled:opacity-45 ${
+                                  isOn
+                                    ? "bg-emerald-500/18 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/25"
+                                    : "bg-white/[0.05] border-white/10 text-[var(--text-muted)] hover:text-white"
+                                }`}
+                              >
+                                {isOn ? "✓ " : ""}
+                                {lang === "tr" ? item.tr : item.en}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </section>
                     )}
 
@@ -1632,6 +3360,18 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                           <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                         </button>
                       )}
+                      {isStadiumsMod && (
+                        <button
+                          onClick={() => setSubTab("stadiums")}
+                          className="w-full px-3 py-2 rounded-xl hover:bg-white/[0.05] text-left font-semibold text-[var(--text-secondary)] hover:text-white flex items-center justify-between transition cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Building2 className="w-3.5 h-3.5 text-[var(--accent)]" />{" "}
+                            {lang === "tr" ? "Stadyum Eşleştirme" : "Stadium Mapping"}
+                          </span>
+                          <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                        </button>
+                      )}
                       {selectedActiveVer?.manifest.configFile && (
                         <button
                           onClick={() => setSubTab("config")}
@@ -1650,13 +3390,25 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                         <span>fmredux.com</span>
                         <ExternalLink className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                       </button>
-                      <button
-                        onClick={() => api.openExternal("https://x.com/aloneangel20_1")}
-                        className="w-full px-3 py-2 rounded-xl hover:bg-white/[0.05] text-left font-semibold text-[var(--text-secondary)] hover:text-white flex items-center justify-between transition cursor-pointer"
-                      >
-                        <span>X · @aloneangel20_1</span>
-                        <ExternalLink className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                      </button>
+                      {activeShowcaseSlide?.xPostUrl ? (
+                        <button
+                          onClick={() =>
+                            api.openExternal(activeShowcaseSlide.xPostUrl!).catch(() => {})
+                          }
+                          className="w-full px-3 py-2 rounded-xl hover:bg-white/[0.05] text-left font-semibold text-[var(--text-secondary)] hover:text-white flex items-center justify-between transition cursor-pointer"
+                        >
+                          <span>{lang === "tr" ? "X'te Videoyu İzle" : "Watch Video on X"}</span>
+                          <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => api.openExternal("https://x.com/aloneangel20_1")}
+                          className="w-full px-3 py-2 rounded-xl hover:bg-white/[0.05] text-left font-semibold text-[var(--text-secondary)] hover:text-white flex items-center justify-between transition cursor-pointer"
+                        >
+                          <span>X · @aloneangel20_1</span>
+                          <ExternalLink className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                        </button>
+                      )}
                     </div>
                   </aside>
                 </div>
@@ -1856,6 +3608,16 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                   />
                 </div>
               )}
+
+              {subTab === "stadiums" && isStadiumsMod && (
+                <div className="max-w-4xl">
+                  <StadiumMappingCard
+                    lang={lang}
+                    gameDir={boot.state.gameDir}
+                    onToast={onToast}
+                  />
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1873,10 +3635,22 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
           onClick={() => setLightboxSrc(null)}
           className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-8 cursor-pointer"
         >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightboxSrc(null);
+            }}
+            aria-label={lang === "tr" ? "Kapat" : "Close"}
+            className="absolute top-5 right-5 p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
           <img
             src={lightboxSrc}
             alt=""
-            className="max-w-full max-h-full rounded-lg border border-white/20 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-full rounded-lg border border-white/20 shadow-2xl cursor-default"
           />
         </div>
       )}

@@ -110,6 +110,13 @@ fn sign_existing_dir(pkg_dir: &Path, key_path: &Path) {
 }
 
 fn sign_spiker(release_dir: &Path, key_path: &Path) {
+    if !release_dir.join("FM27TurkishCommentary.dll").is_file() {
+        eprintln!(
+            "FATAL: 'sign-spiker' can only be used on FM27TurkishCommentary (FM27TurkishCommentary.dll not found in {}). Use 'sign-dir' with an existing fmredux.json instead.",
+            release_dir.display()
+        );
+        std::process::exit(2);
+    }
     let sec = fs::read_to_string(key_path).expect("read secret key");
     let pubk = pubkey_from_secret_b64(&sec).expect("pubkey");
 

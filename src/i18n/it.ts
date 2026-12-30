@@ -376,6 +376,7 @@ export const it: Translation = {
     versionLabel: "Versione",
     tabDisclaimer: "Note Legali (SEGA/SI)",
     tabLicense: "Licenza MIT",
+    tabTerms: "Termini e Rimborsi",
     tabPrivacy: "Privacy",
     tabThirdParty: "Licenze di Terze Parti",
     loading: "Caricamento...",

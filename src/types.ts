@@ -72,6 +72,10 @@ export interface ModManifest {
     buildMin?: string;
     buildMax?: string;
   };
+  requires?: {
+    bepinex?: string;
+    mods?: Array<{ id: string; version?: string }>;
+  };
   conflicts: string[];
   configFile?: string;
   configSchema?: {
@@ -173,6 +177,7 @@ export interface LauncherSettings {
   betaChannelEnabled?: boolean;
   autoSaveBackupEnabled?: boolean;
   lastSeenVersion?: string | null;
+  lastSeenShowcaseId?: string | null;
 }
 
 export interface LauncherState {
@@ -249,6 +254,10 @@ export interface CatalogItem {
   sizeBytes: number;
   channel?: string;
   multiFmGraphics?: boolean;
+  minTier?: PlanTier;
+  supporterReleaseAt?: string;
+  publicReleaseAt?: string;
+  requiresProtectedDownload?: boolean;
   downloadUrl?: string;
   localSourceDir?: string;
   sha256?: string;
@@ -295,6 +304,9 @@ export interface ModUpdateInfo {
   sizeBytes?: number;
   fullSizeBytes?: number;
   deltaPatches?: DeltaPatchStep[];
+  slug?: string;
+  channel?: string;
+  requiresProtectedDownload?: boolean;
   isDelta?: boolean;
 }
 
@@ -335,10 +347,17 @@ export interface SupportBundleResult {
 }
 
 export interface LegalDocsBundle {
+  terms: string;
   license: string;
   disclaimer: string;
   privacy: string;
   thirdParty: string;
+}
+
+export interface ProtectedDownloadInfo {
+  downloadUrl: string;
+  sha256?: string | null;
+  version?: string | null;
 }
 
 export interface CfgEntry {
@@ -386,6 +405,27 @@ export interface ExtrasStatus {
   performanceProfile: "Lite" | "Standard" | "Ultra";
   nihatFreq: number;
   realNameFixInstalled: boolean;
+}
+
+export type PlanTier = "free" | "supporter" | "pro" | "vip";
+
+export interface UserEntitlements {
+  planTier: PlanTier;
+  rawPlanTier?: PlanTier | null;
+  planExpiresAt?: string | null;
+  planSource?: string | null;
+  vipFreeVoiceUsed: boolean;
+  vipSlotsUsed: number;
+  vipSlotsMax: number;
+  authorizedChannels: string[];
+}
+
+export interface RedeemCodeResult {
+  ok: boolean;
+  tier: PlanTier;
+  planExpiresAt?: string | null;
+  durationDays: number;
+  message: string;
 }
 
 export interface AuthUser {
@@ -473,4 +513,96 @@ export interface ManagerPhotoState {
   photoDataUrl: string | null;
   photoPath: string | null;
   gameDirConfigured: boolean;
+}
+
+export type StadiumKey = "kadikoy" | "rams_park" | "tupras" | "papara_park";
+export type ExternalStadiumPriority = "FMReduxFirst" | "ExternalFirst";
+
+export interface CustomStadiumMappings {
+  version: number;
+  clubMappings: Record<string, StadiumKey | string>;
+  stadiumMappings: Record<string, StadiumKey | string>;
+  disabledClubs: number[];
+  disabledStadiums: string[];
+}
+
+export interface LastMatchIdsInfo {
+  homeTeamId: number;
+  awayTeamId: number;
+  stadiumId: number;
+  resolvedStadium: string;
+  matchSource: string;
+  updatedAtUtc: string;
+}
+
+export interface StadiumMappingsResponse {
+  mappings: CustomStadiumMappings;
+  fileExists: boolean;
+  filePath: string;
+  corruptError: string | null;
+  externalStadiumPriority: ExternalStadiumPriority;
+  cfgExists: boolean;
+  pluginInstalled: boolean;
+  gameDirConfigured: boolean;
+  lastMatch?: LastMatchIdsInfo | null;
+}
+
+export interface CustomOrderItem {
+  id: number;
+  orderRef: string;
+  orderType: string;
+  title: string;
+  summary?: string | null;
+  status: "pending" | "in_progress" | "delivered" | string;
+  modId?: string | null;
+  version?: string | null;
+  fileSizeBytes?: number | null;
+  sha256?: string | null;
+  downloadEndpoint?: string | null;
+  licenseEndpoint?: string | null;
+  requiresLicense: boolean;
+  deliveredAt?: string | null;
+  createdAt: string;
+  notes?: string | null;
+}
+
+export interface ShowcasePhoto {
+  url: string;
+  captionTr: string;
+  captionEn: string;
+}
+
+export interface ShowcaseAudioDemo {
+  titleTr: string;
+  titleEn: string;
+  src: string;
+  durationSec?: number;
+}
+
+export interface ShowcaseSlide {
+  id: string;
+  modId: string;
+  tier: "free" | "early_access";
+  accessBadgeTr: string;
+  accessBadgeEn: string;
+  titleTr: string;
+  titleEn: string;
+  subtitleTr: string;
+  subtitleEn: string;
+  highlightsTr: string[];
+  highlightsEn: string[];
+  photos: ShowcasePhoto[];
+  audioDemos: ShowcaseAudioDemo[];
+  xPostUrl?: string;
+}
+
+export interface ShowcaseManifest {
+  schema: number;
+  campaignId: string;
+  badgeTr: string;
+  badgeEn: string;
+  titleTr: string;
+  titleEn: string;
+  publishedAt: string;
+  slides: ShowcaseSlide[];
 }

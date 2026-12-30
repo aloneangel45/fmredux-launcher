@@ -5,22 +5,45 @@ import {
   Bell,
   Bug,
   ChevronDown,
-  Download,
+  Crown,
   ExternalLink,
+  KeyRound,
+  Keyboard,
   LogOut,
   Menu,
   Minus,
   RefreshCw,
   Settings,
   Square,
-  Stethoscope,
   User,
   X,
 } from "lucide-react";
 import { api } from "../lib/tauri";
-import type { AuthUser, BepInExStatus, LanguageCode, NavTab, UpdateReport } from "../types";
+import type {
+  AuthUser,
+  BepInExStatus,
+  LanguageCode,
+  NavTab,
+  UpdateReport,
+  UserEntitlements,
+} from "../types";
 import type { Translation } from "../i18n/tr";
 import { LanguageDropdown } from "./LanguageDropdown";
+import { SHOPIER_STORE_URL, planTierLabel } from "../lib/platform";
+
+const GO_PRO_LABEL: Record<LanguageCode, string> = {
+  tr: "Pro'lu Olmak İster misin?",
+  en: "Want to Go Pro?",
+  de: "Pro werden?",
+  fr: "Passer à Pro ?",
+  es: "¿Quieres ser Pro?",
+  pt: "Quer ser Pro?",
+  it: "Vuoi passare a Pro?",
+  pl: "Chcesz przejść na Pro?",
+  ar: "هل تريد الترقية إلى Pro؟",
+  id: "Mau Jadi Pro?",
+  ja: "Proになりませんか？",
+};
 
 interface SteamTopBarProps {
   t: Translation;
@@ -35,11 +58,15 @@ interface SteamTopBarProps {
   updates: UpdateReport | null;
   pendingCount: number;
   user: AuthUser;
+  entitlements?: UserEntitlements | null;
   offlineCached: boolean;
   onRefreshAuth: () => void;
+  onOpenRedeem?: () => void;
+  onOpenProPlans?: () => void;
   onLogout: () => void;
   onSelectLang: (next: LanguageCode) => void;
   onOpenDiagnostics: () => void;
+  onOpenHotkeys?: () => void;
   onOpenBugReport: () => void;
   onOpenWhatsNew: () => void;
   onOpenAbout: () => void;
@@ -48,6 +75,7 @@ interface SteamTopBarProps {
   onAddLocalFolder: () => void;
   onRollback: () => void;
   onBackupSaves: () => void;
+  onToast?: (msg: string) => void;
   gameDir: string;
   libraryDir: string;
 }
@@ -65,11 +93,15 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
   updates,
   pendingCount,
   user,
+  entitlements,
   offlineCached,
   onRefreshAuth,
+  onOpenRedeem,
+  onOpenProPlans,
   onLogout,
   onSelectLang,
   onOpenDiagnostics,
+  onOpenHotkeys,
   onOpenBugReport,
   onOpenWhatsNew,
   onOpenAbout,
@@ -78,6 +110,7 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
   onAddLocalFolder,
   onRollback,
   onBackupSaves,
+  onToast,
   gameDir,
   libraryDir,
 }) => {
@@ -154,6 +187,15 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
                 >
                   {t.menu.healthDoctor}
                 </button>
+                {onOpenHotkeys && (
+                  <button
+                    onClick={() => closeAnd(onOpenHotkeys)}
+                    className="w-full px-3 py-2 rounded-xl text-left hover:bg-[var(--accent)] hover:text-white flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <Keyboard className="w-3.5 h-3.5" />
+                    <span>{lang === "tr" ? "Oyun İçi Kısayollar" : "In-Game Hotkeys"}</span>
+                  </button>
+                )}
                 <button
                   onClick={() => closeAnd(onOpenBugReport)}
                   className="w-full px-3 py-2 rounded-xl text-left hover:bg-[var(--accent)] hover:text-white flex items-center gap-2 transition cursor-pointer"
@@ -192,7 +234,7 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
                       try {
                         await api.openFolder(libraryDir);
                       } catch (e) {
-                        console.error(e);
+                        onToast?.(String(e));
                       }
                     })
                   }
@@ -201,17 +243,18 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
                   {t.menu.openLibraryFolder}
                 </button>
                 <button
+                  disabled={!gameDir.trim()}
                   onClick={() =>
                     closeAnd(async () => {
                       if (!gameDir.trim()) return;
                       try {
                         await api.openFolder(gameDir);
                       } catch (e) {
-                        console.error(e);
+                        onToast?.(String(e));
                       }
                     })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-left hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                  className="w-full px-3 py-2 rounded-xl text-left hover:bg-[var(--accent)] hover:text-white transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {t.menu.openGameFolder}
                 </button>
@@ -260,14 +303,14 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
           </button>
         </div>
 
-        <nav className="flex items-center gap-1.5">
+        <nav className="flex items-center gap-1 xl:gap-1.5">
           {primaryTabs.map((item) => {
             const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => onSelectTab(item.id)}
-                className={`relative px-4 py-1.5 rounded-full font-display font-bold text-xs tracking-wide transition cursor-pointer ${
+                className={`relative px-2.5 xl:px-4 py-1.5 rounded-full font-display font-bold text-[11px] xl:text-xs tracking-wide whitespace-nowrap transition cursor-pointer ${
                   active
                     ? "bg-[var(--accent)] text-white shadow-[0_8px_20px_-6px_var(--accent-glow)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06]"
@@ -280,38 +323,31 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
         </nav>
       </div>
 
-      {/* Right: Alerts + Account Pill + Settings + Lang + Window */}
+      {/* Right: PRO + Account + Notifications + Settings + Lang + Window */}
       <div className="flex items-center gap-1.5">
-        {updateTotal > 0 && (
+        {onOpenProPlans && (
           <button
-            onClick={() => onSelectTab("downloads")}
-            className="px-3 py-1.5 rounded-full bg-[var(--accent)] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow-[0_8px_18px_-6px_var(--accent-glow)]"
+            type="button"
+            onClick={onOpenProPlans}
+            className={`px-3 py-1.5 rounded-full text-[11px] font-display font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 border transition cursor-pointer ${
+              entitlements && entitlements.planTier !== "free"
+                ? "bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-200"
+                : "bg-[var(--accent)]/18 hover:bg-[var(--accent)] border-[var(--accent)]/55 text-white"
+            }`}
           >
-            <Download className="w-3 h-3" /> {updateTotal}
-          </button>
-        )}
-
-        {(!bepinex.installed || bepinex.proxyConflict) && (
-          <button
-            onClick={onOpenDiagnostics}
-            title={t.menu.healthDoctor}
-            className="px-3 py-1.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 border transition cursor-pointer bg-amber-500/15 border-amber-500/40 text-amber-300"
-          >
-            <Stethoscope className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span className="hidden md:inline">
-              {bepinex.proxyConflict ? t.bepinexConflict : t.bepinexMissing}
+            <Crown className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden xl:inline">
+              {entitlements && entitlements.planTier !== "free"
+                ? planTierLabel(entitlements.planTier, lang === "tr")
+                : GO_PRO_LABEL[lang] ?? GO_PRO_LABEL.en}
+            </span>
+            <span className="xl:hidden">
+              {entitlements && entitlements.planTier !== "free"
+                ? planTierLabel(entitlements.planTier, lang === "tr")
+                : "PRO"}
             </span>
           </button>
         )}
-
-        <button
-          onClick={onOpenBugReport}
-          title={t.bugReport.btnLabel}
-          className="px-2.5 py-1.5 rounded-full bg-white/[0.04] hover:bg-[var(--accent)] border border-white/[0.07] hover:border-[var(--accent)] text-[11px] font-bold text-[var(--text-secondary)] hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
-        >
-          <Bug className="w-3.5 h-3.5 text-[var(--accent)] group-hover:text-white shrink-0" />
-          <span className="hidden lg:inline">{t.bugReport.btnLabel}</span>
-        </button>
 
         {/* Account Pill */}
         <div className="relative">
@@ -326,20 +362,40 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
             className="px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-[11px] font-bold text-white flex items-center gap-1.5 transition cursor-pointer"
           >
             <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-            <span className="max-w-[110px] truncate">{user.displayName}</span>
-            {(user.role === "tester" || user.role === "admin") && (
-              <span className="px-1.5 py-0.5 rounded bg-violet-500/25 border border-violet-400/40 text-[9px] font-extrabold uppercase tracking-wider text-violet-200">
-                {user.role === "admin" ? "ADMIN" : "TESTER"}
-              </span>
-            )}
+            <span className="max-w-[78px] xl:max-w-[110px] truncate">{user.displayName}</span>
             <ChevronDown className="w-3 h-3 opacity-60" />
           </button>
           {accountOpen && (
             <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl bg-[#111726]/95 backdrop-blur-xl border border-white/10 shadow-2xl p-2 space-y-1 z-50 text-xs">
-              <div className="px-3 py-2 border-b border-white/[0.06] space-y-0.5">
+              <div className="px-3 py-2 border-b border-white/[0.06] space-y-1">
                 <div className="font-bold text-white truncate flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-[var(--accent)]" /> {user.displayName}
+                  <User className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <span className="truncate">{user.displayName}</span>
                 </div>
+                {(entitlements?.planTier && entitlements.planTier !== "free") ||
+                user.role === "tester" ||
+                user.role === "admin" ? (
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    {entitlements && entitlements.planTier !== "free" && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded border text-[9px] font-extrabold uppercase tracking-wider ${
+                          entitlements.planTier === "vip"
+                            ? "bg-amber-500/20 border-amber-400/50 text-amber-200"
+                            : entitlements.planTier === "pro"
+                              ? "bg-[var(--accent)]/25 border-[var(--accent)]/55 text-white"
+                              : "bg-sky-500/20 border-sky-400/45 text-sky-200"
+                        }`}
+                      >
+                        {planTierLabel(entitlements.planTier, lang === "tr")}
+                      </span>
+                    )}
+                    {(user.role === "tester" || user.role === "admin") && (
+                      <span className="px-1.5 py-0.5 rounded bg-violet-500/25 border border-violet-400/40 text-[9px] font-extrabold uppercase tracking-wider text-violet-200">
+                        {user.role === "admin" ? "ADMIN" : "TESTER"}
+                      </span>
+                    )}
+                  </div>
+                ) : null}
                 <div className="text-[11px] text-[var(--text-muted)] truncate">{user.email}</div>
                 <div className="text-[10px] text-emerald-400 font-semibold">
                   {offlineCached ? t.auth.offlineBadge : t.auth.connectedBadge}
@@ -365,6 +421,32 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
                   </div>
                 )}
               </div>
+              {onOpenRedeem && (
+                <button
+                  onClick={() => {
+                    setAccountOpen(false);
+                    onOpenRedeem();
+                  }}
+                  className="w-full px-3 py-2 rounded-xl text-left hover:bg-[var(--accent)]/20 text-white flex items-center gap-2 transition cursor-pointer font-semibold"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>{lang === "tr" ? "Kod Aktive Et" : "Redeem Code"}</span>
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  setAccountOpen(false);
+                  if (onOpenProPlans) {
+                    onOpenProPlans();
+                  } else {
+                    api.openExternal(SHOPIER_STORE_URL).catch(() => {});
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-xl text-left hover:bg-white/[0.06] flex items-center justify-between transition cursor-pointer"
+              >
+                <span>{lang === "tr" ? "FMRedux Pro Planları" : "FMRedux Pro Plans"}</span>
+                <ExternalLink className="w-3 h-3 text-[var(--text-muted)]" />
+              </button>
               <button
                 onClick={() => {
                   setAccountOpen(false);
@@ -388,28 +470,64 @@ export const SteamTopBar: React.FC<SteamTopBarProps> = ({
           )}
         </div>
 
-        {/* Notifications */}
+        {/* Notifications (merged updates count + health alerts) */}
         <div className="relative">
           <button
             onClick={() => setNotifOpen(!notifOpen)}
-            className="p-2 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-[var(--text-secondary)] relative transition cursor-pointer"
+            className={`p-2 rounded-full border relative transition cursor-pointer ${
+              bepinex.proxyConflict
+                ? "bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300"
+                : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.07] text-[var(--text-secondary)] hover:text-white"
+            }`}
             aria-label={t.topbar.notifAria}
           >
             <Bell className="w-3.5 h-3.5" />
-            {(pendingCount > 0 || updateTotal > 0 || bepinex.proxyConflict) && (
-              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
-            )}
+            {updateTotal > 0 ? (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[var(--accent)] text-white text-[9px] font-extrabold leading-4 text-center shadow">
+                {updateTotal}
+              </span>
+            ) : (pendingCount > 0 || !bepinex.installed || bepinex.proxyConflict) ? (
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+            ) : null}
           </button>
           {notifOpen && (
             <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl bg-[#111726]/95 backdrop-blur-xl border border-white/10 shadow-2xl p-4 space-y-2.5 z-50 text-xs">
               <div className="font-label font-extrabold uppercase tracking-wider text-[11px] text-[var(--accent)]">
                 {t.topbar.notificationsTitle}
               </div>
-              <div className="text-[var(--text-secondary)]">
-                • {bepinex.installed ? t.bepinexReady : t.bepinexMissing}
-              </div>
+              {bepinex.proxyConflict ? (
+                <button
+                  onClick={() => {
+                    setNotifOpen(false);
+                    onOpenDiagnostics();
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-red-200 font-semibold transition cursor-pointer"
+                >
+                  • {t.bepinexConflict}
+                </button>
+              ) : !bepinex.installed ? (
+                <button
+                  onClick={() => {
+                    setNotifOpen(false);
+                    onOpenDiagnostics();
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 font-semibold transition cursor-pointer"
+                >
+                  • {t.bepinexMissing}
+                </button>
+              ) : (
+                <div className="text-[var(--text-secondary)]">• {t.bepinexReady}</div>
+              )}
               {pendingCount > 0 && (
-                <div className="text-amber-300">• {t.pendingCount(pendingCount)}</div>
+                <button
+                  onClick={() => {
+                    setNotifOpen(false);
+                    onSelectTab("downloads");
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-semibold transition cursor-pointer"
+                >
+                  • {t.pendingCount(pendingCount)}
+                </button>
               )}
               {updateTotal > 0 ? (
                 <button

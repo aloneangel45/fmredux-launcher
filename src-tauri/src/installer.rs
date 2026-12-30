@@ -65,6 +65,14 @@ pub struct CatalogItem {
     pub channel: Option<String>,
     #[serde(default)]
     pub multi_fm_graphics: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_tier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supporter_release_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_release_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_protected_download: Option<bool>,
 }
 
 pub fn is_multi_fm_graphics_catalog(id: &str, category: &str) -> bool {
@@ -185,12 +193,16 @@ pub fn builtin_catalog_items() -> Vec<CatalogItem> {
             icon_url: Some("/art/spiker_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
             id: "fmredux.broadcast-ui".into(),
             slug: "tv-yayin-paketi".into(),
             name: "FMRedux TV Yayın Paketi — Süper Lig & Avrupa Skorbord".into(),
-            summary: "18 canlı TV yayın kartı: gerçek puanlı canlı lig tablosu, hat-hat kadro, hoca/kart/değişiklik morph animasyonları ve 4K/Lite profil.".into(),
+            summary: "8 turnuva (Süper Lig, 1. Lig, 2. Lig, 3. Lig, BAL, ZTK, Süper Kupa, Hazırlık) için 4K TV skorbordları, sağ üst kanal logoları, diğer sahalardan canlı gol haberleri, 4 Büyükler gece drone stadyum girişi ve Modüler Skorbord köprüsü.".into(),
             author: "FMRedux".into(),
             version: "5.1.0".into(),
             category: "ui".into(),
@@ -209,11 +221,45 @@ pub fn builtin_catalog_items() -> Vec<CatalogItem> {
                 "/media/screenshots/fulltime-broadcast.jpg".into(),
             ],
             audio_demos: vec![],
-            changelog: Some("v5.1.0: Logo yaması olmayanlar için varsayılan/kalkan logo fallback, 2 katmanlı Premier League × FMRedux Hazırlık Maçı paketi (25 PNG), Yeni Transfer Kartı ve Card 01/03/04 + 00:00 skorbord düzeltmeleri.".into()),
+            changelog: Some("v5.4.0+: 8 turnuva skorbordu, sağ üst kanal logoları, diğer sahalardan canlı gol haberleri ve Modüler Süper Lig Skorbord köprüsü (BroadcastScorebugEventBus).".into()),
             hero_url: Some("/art/broadcast_ui_hero.jpg".into()),
             icon_url: Some("/art/broadcast_ui_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
+        },
+        CatalogItem {
+            id: "fmredux.modular-scoreboard".into(),
+            slug: "moduler-superlig-skorbord".into(),
+            name: "FMRedux Modüler Süper Lig Skorbord Eklentisi".into(),
+            summary: "Trendyol Süper Lig maçlarına özel 11 yerleşimli (V0–V10), cam dokulu, 60 fps stinger animasyonlu ücretsiz modüler skorbord eklentisi. Diğer turnuvalarda TV Yayın Paketi skorbordu çalışmaya devam eder.".into(),
+            author: "FMRedux".into(),
+            version: "1.0.0".into(),
+            category: "ui".into(),
+            game_target: "FM27".into(),
+            executes_code: true,
+            trust: TrustLevel::Verified,
+            size_bytes: 0,
+            download_url: None,
+            local_source_dir: None,
+            sha256: None,
+            support_url: Some("https://fmredux.com/destek".into()),
+            homepage_url: Some("https://fmredux.com/modlar/moduler-superlig-skorbord".into()),
+            status: "coming_soon".into(),
+            screenshots: vec!["/art/broadcast_ui_hero.jpg".into()],
+            audio_demos: vec![],
+            changelog: Some("11 yerleşim şablonu (V0–V10), canlı gol/VAR/penaltı/istatistik modülleri ve TV Yayın Paketi v5.4.0+ canlı olay köprüsü. Yakında FMRedux Launcher'da.".into()),
+            hero_url: Some("/art/broadcast_ui_hero.jpg".into()),
+            icon_url: Some("/art/broadcast_ui_icon.jpg".into()),
+            channel: None,
+            multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
             id: "fmredux.real-name-fix".into(),
@@ -240,6 +286,10 @@ pub fn builtin_catalog_items() -> Vec<CatalogItem> {
             icon_url: Some("/art/real_name_fix_hero.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
             id: "fmredux.world-trophy-pack".into(),
@@ -266,110 +316,220 @@ pub fn builtin_catalog_items() -> Vec<CatalogItem> {
             icon_url: Some("/art/fmrpack_trophies_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
-            id: "fmredux.logos-kits".into(),
-            slug: "fm27-gercek-arma-forma-paketi".into(),
-            name: "FM27 Gerçek Arma, Forma & Kupa Paketi".into(),
-            summary: "Süper Lig ve Avrupa'nın 5 büyük ligi için yüksek çözünürlüklü kulüp armaları, güncel sezon formaları ve turnuva kupaları. Tamamen ücretsiz.".into(),
-            author: "FMRedux Graphics".into(),
-            version: "1.0.0".into(),
-            category: "facepack".into(),
+            id: "fmredux.manager-portrait".into(),
+            slug: "manager-portrait".into(),
+            name: "FMRedux Manager Portrait (Oyun İçi Global Menajer Portresi)".into(),
+            summary: "Profil, üst bar, gelen kutusu, haberler, basın toplantısı, kulüp ve kadro ekranlarında kendi menajer fotoğrafını 2 sn canlı yenileme ile gösterir.".into(),
+            author: "FMRedux".into(),
+            version: "1.0.1".into(),
+            category: "ui".into(),
             game_target: "FM27".into(),
-            executes_code: false,
+            executes_code: true,
             trust: TrustLevel::Verified,
-            size_bytes: 1_420_000_000,
+            size_bytes: 0,
             download_url: None,
             local_source_dir: None,
             sha256: None,
             support_url: Some("https://fmredux.com/destek".into()),
-            homepage_url: Some("https://fmredux.com".into()),
+            homepage_url: Some("https://fmredux.com/modlar/manager-portrait".into()),
             status: "coming_soon".into(),
-            screenshots: vec!["/art/pack_logos_hero.jpg".into(), "/art/cat_graphics.jpg".into()],
+            screenshots: vec!["/art/manager_portrait_hero.jpg".into()],
             audio_demos: vec![],
-            changelog: Some("Süper Lig + Avrupa ligleri yüksek çözünürlüklü arma ve forma paketi. Çok yakında tek tıkla kurulumla yayında.".into()),
-            hero_url: Some("/art/pack_logos_hero.jpg".into()),
-            icon_url: Some("/art/cat_graphics.jpg".into()),
+            changelog: Some("Oyun içi global menajer portresi — Büyük Güncelleme ile yakında herkese açılıyor.".into()),
+            hero_url: Some("/art/manager_portrait_hero.jpg".into()),
+            icon_url: Some("/art/manager_portrait_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
-            id: "fmredux.stadiums-3d".into(),
-            slug: "fm27-3d-stadyum-atmosfer".into(),
-            name: "FM27 3D Stadyum & Gece Atmosferi Paketi".into(),
-            summary: "Gerçekçi stadyum projektörleri, derbi gece atmosferi, LED saha kenarı panoları ve tribün pankart iyileştirmeleri.".into(),
-            author: "FMRedux Stadiums".into(),
-            version: "1.0.0".into(),
-            category: "tactic".into(),
+            id: "fmredux.fm24-skin".into(),
+            slug: "fm24-skin".into(),
+            name: "FMRedux FM24 Klasik Tema Paketi".into(),
+            summary: "Football Manager 24 klasik arayüz deneyimini FM27'ye taşıyan yenilenmiş koyu tema ve sade ekran yerleşimi.".into(),
+            author: "FMRedux".into(),
+            version: "27.2.4".into(),
+            category: "skin".into(),
             game_target: "FM27".into(),
             executes_code: false,
             trust: TrustLevel::Verified,
-            size_bytes: 680_000_000,
+            size_bytes: 0,
             download_url: None,
             local_source_dir: None,
             sha256: None,
             support_url: Some("https://fmredux.com/destek".into()),
-            homepage_url: Some("https://fmredux.com".into()),
+            homepage_url: Some("https://fmredux.com/modlar/fm24-skin".into()),
             status: "coming_soon".into(),
-            screenshots: vec!["/art/pack_stadiums_hero.jpg".into(), "/art/cat_stadiums.jpg".into()],
+            screenshots: vec!["/art/fm24_skin_hero.jpg".into()],
             audio_demos: vec![],
-            changelog: Some("3D maç motoru için optimize edilmiş gece ışıkları ve stadyum çevre paketi. Yakında FMRedux Launcher'da.".into()),
-            hero_url: Some("/art/pack_stadiums_hero.jpg".into()),
-            icon_url: Some("/art/cat_stadiums.jpg".into()),
+            changelog: Some("FM27 27.2.1+ uyumlu klasik tema paketi — tester doğrulaması sonrası yakında herkese açılıyor.".into()),
+            hero_url: Some("/art/fm24_skin_hero.jpg".into()),
+            icon_url: Some("/art/fm24_skin_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
-            id: "fmredux.faces-hd".into(),
-            slug: "fm27-superlig-avrupa-yuz-paketi".into(),
-            name: "FM27 Süper Lig & Avrupa Yüz Paketi (HD)".into(),
-            summary: "Binlerce futbolcu ve teknik direktör için keskin HD kesim (cut-out) portre koleksiyonu. Otomatik profil senkronizasyonuyla tamamen ücretsiz.".into(),
-            author: "FMRedux Community".into(),
+            id: "fmredux.superlig-stadyum-3d".into(),
+            slug: "superlig-stadyum-3d".into(),
+            name: "FMRedux 3D Stadyum Yaması (Süper Lig)".into(),
+            summary: "4 Büyükler (FB, GS, BJK, TS) özel 3D stadyum modelleri, 59 tribün koreografisi, F1 oyun içi canlı stadyum kontrol paneli, yarışmaya duyarlı LED panolar ve Özel Stadyum Eşleştirme (hot-reload).".into(),
+            author: "FMRedux".into(),
             version: "1.0.0".into(),
-            category: "facepack".into(),
+            category: "stadium".into(),
             game_target: "FM27".into(),
-            executes_code: false,
+            executes_code: true,
             trust: TrustLevel::Verified,
-            size_bytes: 3_150_000_000,
+            size_bytes: 0,
             download_url: None,
             local_source_dir: None,
             sha256: None,
             support_url: Some("https://fmredux.com/destek".into()),
-            homepage_url: Some("https://fmredux.com".into()),
+            homepage_url: Some("https://fmredux.com/modlar".into()),
             status: "coming_soon".into(),
-            screenshots: vec!["/art/pack_faces_hero.jpg".into(), "/art/cat_graphics.jpg".into()],
+            screenshots: vec!["/art/superlig_stadyum_3d_hero.jpg".into()],
             audio_demos: vec![],
-            changelog: Some("Süper Lig 1. ve 2. Lig ile Avrupa ligleri güncel oyuncu yüzleri. Yakında tek tıkla yayında.".into()),
-            hero_url: Some("/art/pack_faces_hero.jpg".into()),
-            icon_url: Some("/art/cat_graphics.jpg".into()),
+            changelog: Some("4 Büyükler (FB, GS, BJK, TS) 3D stadyum, 59 koreografi, F1 canlı panel ve özel stadyum eşleştirme paketi.".into()),
+            hero_url: Some("/art/superlig_stadyum_3d_hero.jpg".into()),
+            icon_url: Some("/art/superlig_stadyum_3d_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
-            id: "fmredux.tactics-data".into(),
-            slug: "fm27-taktik-veri-merkezi".into(),
-            name: "FM27 Taktik, Antrenman & Veri Paketi".into(),
-            summary: "Gelişmiş maç analiz görünümleri, hazır Süper Lig/Avrupa taktik şablonları, antrenman programları ve özel scout filtreleri.".into(),
-            author: "FMRedux Tactics".into(),
-            version: "1.0.0".into(),
-            category: "tactic".into(),
+            id: "fmredux.pitch-weather".into(),
+            slug: "pitch-weather".into(),
+            name: "FMRedux Real Pitch & Weather (Fotoğrafik Çim & Dinamik Hava)".into(),
+            summary: "Fotoğrafik stadyum çimi, 12 biçim deseni, 7 yayın 3D LUT renk profili, canlı oyuncu/kar ayak izleri, dinamik yağmur/kar/sis, F2 canlı panel, Shift+F2 anında A/B kıyas ve F4 sinematik tur.".into(),
+            author: "FMRedux".into(),
+            version: "2.0.0".into(),
+            category: "plugin".into(),
             game_target: "FM27".into(),
-            executes_code: false,
+            executes_code: true,
             trust: TrustLevel::Verified,
-            size_bytes: 34_000_000,
+            size_bytes: 0,
             download_url: None,
             local_source_dir: None,
             sha256: None,
             support_url: Some("https://fmredux.com/destek".into()),
-            homepage_url: Some("https://fmredux.com".into()),
+            homepage_url: Some("https://fmredux.com/modlar/pitch-weather".into()),
             status: "coming_soon".into(),
-            screenshots: vec!["/art/pack_tactics_hero.jpg".into(), "/art/cat_tactics.jpg".into()],
+            screenshots: vec!["/art/cim_saha_hero.jpg".into()],
             audio_demos: vec![],
-            changelog: Some("Profesyonel taktik şablonları ve scout görünüm koleksiyonu. Yakında FMRedux Launcher'da.".into()),
-            hero_url: Some("/art/pack_tactics_hero.jpg".into()),
-            icon_url: Some("/art/cat_tactics.jpg".into()),
+            changelog: Some("12 biçim deseni, 7 3D LUT, canlı ayak izleri, dinamik hava, F2 panel, Shift+F2 kıyas ve F4 sinematik tur.".into()),
+            hero_url: Some("/art/cim_saha_hero.jpg".into()),
+            icon_url: Some("/art/cim_saha_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
+        },
+        CatalogItem {
+            id: "fmredux.superlig-atmosfer".into(),
+            slug: "superlig-atmosfer".into(),
+            name: "FMRedux 3D Maç Günü Atmosfer Yaması".into(),
+            summary: "Kulübe özel tribün tezahüratları, 4 Büyükler maç önü seremonisi ve İstiklal Marşı, derbi ıslığı, gol müzikleri, F3 canlı ses mikseri ve spiker konuşurken otomatik -12 dB ses dengeleme.".into(),
+            author: "FMRedux".into(),
+            version: "1.0.0".into(),
+            category: "plugin".into(),
+            game_target: "FM27".into(),
+            executes_code: true,
+            trust: TrustLevel::Verified,
+            size_bytes: 0,
+            download_url: None,
+            local_source_dir: None,
+            sha256: None,
+            support_url: Some("https://fmredux.com/destek".into()),
+            homepage_url: Some("https://fmredux.com/modlar".into()),
+            status: "coming_soon".into(),
+            screenshots: vec!["/art/superlig_atmosfer_hero.jpg".into()],
+            audio_demos: vec![],
+            changelog: Some("4 Büyükler seremonisi, İstiklal Marşı, tribün tezahüratları, F3 canlı mikser ve otomatik ses dengeleme.".into()),
+            hero_url: Some("/art/superlig_atmosfer_hero.jpg".into()),
+            icon_url: Some("/art/superlig_atmosfer_icon.jpg".into()),
+            channel: None,
+            multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
+        },
+        CatalogItem {
+            id: "fmredux.english-commentary".into(),
+            slug: "english-commentary".into(),
+            name: "FM27 Canlı İngilizce Spiker Paketi (Peter Drury + Ally McCoist)".into(),
+            summary: "3.670+ stüdyo kalitesinde ses klibi, ikili yayın kabini diyalogları, 1.850 futbolcu ismi ve yıldız oyunculara özel canlı spotlight yorumları.".into(),
+            author: "FMRedux".into(),
+            version: "7.0.0".into(),
+            category: "plugin".into(),
+            game_target: "FM27".into(),
+            executes_code: true,
+            trust: TrustLevel::Verified,
+            size_bytes: 0,
+            download_url: None,
+            local_source_dir: None,
+            sha256: None,
+            support_url: Some("https://fmredux.com/destek".into()),
+            homepage_url: Some("https://fmredux.com/modlar/english-commentary".into()),
+            status: "coming_soon".into(),
+            screenshots: vec!["/art/english_commentary_hero.jpg".into()],
+            audio_demos: vec![],
+            changelog: Some("Peter Drury + Ally McCoist çift kabin canlı İngilizce spiker paketi. Yakında FMRedux Launcher'da.".into()),
+            hero_url: Some("/art/english_commentary_hero.jpg".into()),
+            icon_url: Some("/art/english_commentary_icon.jpg".into()),
+            channel: None,
+            multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
+        },
+        CatalogItem {
+            id: "fmredux.club-hud".into(),
+            slug: "club-hud".into(),
+            name: "FMRedux Club HUD (Transfer Bütçesi, Kupa Görselleri & Takvim)".into(),
+            summary: "Transfer ve gözlemcilik ekranlarında canlı bütçe HUD'ı, kupa odasında gerçek FM24 kupa görselleri ve F10 ile Akıllı / Her Zaman / Kapalı görünüm geçişi.".into(),
+            author: "FMRedux".into(),
+            version: "1.5.2".into(),
+            category: "ui".into(),
+            game_target: "FM27".into(),
+            executes_code: true,
+            trust: TrustLevel::Verified,
+            size_bytes: 0,
+            download_url: None,
+            local_source_dir: None,
+            sha256: None,
+            support_url: Some("https://fmredux.com/destek".into()),
+            homepage_url: Some("https://fmredux.com/modlar/club-hud".into()),
+            status: "coming_soon".into(),
+            screenshots: vec!["/art/world_trophy_pack_hero.jpg".into()],
+            audio_demos: vec![],
+            changelog: Some("v1.5.2: Transfer bütçesi HUD, gerçek kupa görselleri, takvim tatil kısayolu ve F10 görünüm modu geçişi.".into()),
+            hero_url: Some("/art/world_trophy_pack_hero.jpg".into()),
+            icon_url: Some("/art/fmrpack_trophies_icon.jpg".into()),
+            channel: None,
+            multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
     ]
 }
@@ -389,6 +549,11 @@ pub fn matches_builtin_slug(builtin_slug: &str, remote_slug: &str) -> bool {
             | ("tv-yayin-paketi", "broadcast-ui-fm27")
             | ("real-name-fix", "fmredux-real-name-fix")
             | ("world-trophy-pack", "fmredux-world-trophy-pack")
+            | ("manager-portrait", "fmredux-manager-portrait")
+            | ("pitch-weather", "cim-saha-yamasi" | "fmredux-pitch-weather")
+            | ("fm24-skin", "fm24-skin-pack" | "fmredux-fm24-skin" | "fm24-edition-skin" | "fm24-edition-skin-fm27")
+            | ("moduler-superlig-skorbord", "modular-scoreboard" | "moduler-skorbord" | "fmredux-modular-scoreboard" | "superlig-skorbord" | "modular-superlig-scoreboard")
+            | ("club-hud", "fmredux-club-hud" | "clubhud")
     )
 }
 
@@ -403,7 +568,10 @@ pub fn remote_slug_matches_mod_id(mod_id: &str, remote_slug: &str) -> bool {
         (id_lower.as_str(), slug_clean.as_str()),
         ("fmredux.turkce-spiker", "turkce-spiker" | "turkce-spiker-fm27" | "fm27-turkce-spiker")
             | ("fmredux.broadcast-ui", "tv-yayin-paketi" | "broadcast-ui" | "fmredux-broadcast-ui" | "broadcast-ui-fm27")
-            | ("fmredux.fm24-skin", "fm24-edition-skin" | "fm24-edition-skin-fm27" | "fm24-skin" | "fmredux-fm24-skin")
+            | ("fmredux.pitch-weather", "pitch-weather" | "cim-saha-yamasi" | "fmredux-pitch-weather")
+            | ("fmredux.fm24-skin", "fm24-edition-skin" | "fm24-edition-skin-fm27" | "fm24-skin" | "fmredux-fm24-skin" | "fm24-skin-pack")
+            | ("fmredux.modular-scoreboard", "moduler-superlig-skorbord" | "modular-scoreboard" | "moduler-skorbord" | "fmredux-modular-scoreboard" | "superlig-skorbord" | "modular-superlig-scoreboard")
+            | ("fmredux.club-hud", "club-hud" | "fmredux-club-hud" | "clubhud")
     )
 }
 
@@ -514,15 +682,42 @@ pub fn merge_remote_catalog_json(
             .and_then(|v| v.as_str())
             .map(|s| s.trim().to_ascii_lowercase())
             .unwrap_or_default();
-        let channel_tag = if remote_status == "tester" || release_channel == "beta" || release_channel == "tester" {
+        let channel_tag = if release_channel == "early_access" {
+            Some("early_access".to_string())
+        } else if remote_status == "tester" || release_channel == "beta" || release_channel == "tester" {
             Some("beta".to_string())
         } else {
             None
         };
+        let min_tier = latest
+            .and_then(|r| r.get("minTier"))
+            .or_else(|| m.get("minTier"))
+            .and_then(|v| v.as_str())
+            .map(|s| crate::auth::normalize_plan_tier(s).to_string());
+        let supporter_release_at = latest
+            .and_then(|r| r.get("supporterReleaseAt"))
+            .or_else(|| m.get("supporterReleaseAt"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let public_release_at = latest
+            .and_then(|r| r.get("publicReleaseAt"))
+            .or_else(|| m.get("publicReleaseAt"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let requires_protected_dl = channel_tag.as_deref() == Some("early_access")
+            || min_tier.as_deref().is_some_and(|t| t != "free")
+            || dl_url
+                .as_deref()
+                .is_some_and(crate::security::is_trusted_fmredux_mod_download_api_url);
 
         if let Some(existing) = items.iter_mut().find(|x| matches_builtin_slug(&x.slug, slug)) {
+            existing.slug = clean_slug.clone();
             if dl_url.is_some() {
                 existing.download_url = dl_url;
+                existing.status = "available".into();
+            } else if requires_protected_dl {
                 existing.status = "available".into();
             }
             if sha.is_some() {
@@ -540,6 +735,16 @@ pub fn merge_remote_catalog_json(
             if channel_tag.is_some() {
                 existing.channel = channel_tag;
             }
+            if min_tier.is_some() {
+                existing.min_tier = min_tier;
+            }
+            if supporter_release_at.is_some() {
+                existing.supporter_release_at = supporter_release_at;
+            }
+            if public_release_at.is_some() {
+                existing.public_release_at = public_release_at;
+            }
+            existing.requires_protected_download = Some(requires_protected_dl);
             if let Some(sup) = support_url {
                 existing.support_url = Some(sup);
             }
@@ -603,7 +808,7 @@ pub fn merge_remote_catalog_json(
                     safe_base.trim_end_matches('/'),
                     clean_slug
                 )),
-                status: if dl_url.is_some() {
+                status: if dl_url.is_some() || requires_protected_dl {
                     "available".into()
                 } else {
                     "coming_soon".into()
@@ -615,6 +820,10 @@ pub fn merge_remote_catalog_json(
                 icon_url: Some(cover_url.unwrap_or_else(|| "/brand/app-icon.png".into())),
                 channel: channel_tag,
                 multi_fm_graphics: false,
+                min_tier,
+                supporter_release_at,
+                public_release_at,
+                requires_protected_download: Some(requires_protected_dl),
             });
         }
     }
@@ -622,7 +831,7 @@ pub fn merge_remote_catalog_json(
 
 pub async fn fetch_catalog(api_base: &str, beta_enabled: bool) -> Vec<CatalogItem> {
     let mut items = builtin_catalog_items();
-    let Ok(safe_base) = validate_https_url(api_base, true) else {
+    let Ok(safe_base) = crate::security::validate_trusted_api_base_url(api_base) else {
         return items;
     };
     let client = match crate::security::build_resilient_http_client(6, None, Some(8)) {
@@ -668,7 +877,6 @@ pub async fn fetch_catalog(api_base: &str, beta_enabled: bool) -> Vec<CatalogIte
             }
         }
     }
-    items.retain(|it| it.id != "fmredux.logos-kits" && it.id != "fmredux.faces-hd");
     for g in gfx_items {
         if let Some(existing) = items.iter_mut().find(|it| it.id == g.id) {
             *existing = g;
@@ -709,6 +917,10 @@ pub fn beta_graphics_catalog_items() -> Vec<CatalogItem> {
             icon_url: Some("/art/fmrpack_logos_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
             id: "fmredux.kits-2d-full".into(),
@@ -735,6 +947,10 @@ pub fn beta_graphics_catalog_items() -> Vec<CatalogItem> {
             icon_url: Some("/art/fmrpack_kits_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
             id: "fmredux.kits-3d-full".into(),
@@ -761,6 +977,10 @@ pub fn beta_graphics_catalog_items() -> Vec<CatalogItem> {
             icon_url: Some("/art/fmrpack_kits_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
             id: "fmredux.faces-full".into(),
@@ -787,6 +1007,10 @@ pub fn beta_graphics_catalog_items() -> Vec<CatalogItem> {
             icon_url: Some("/art/fmrpack_faces_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: true,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
         CatalogItem {
             id: "fmredux.faces-cutout-full".into(),
@@ -813,6 +1037,10 @@ pub fn beta_graphics_catalog_items() -> Vec<CatalogItem> {
             icon_url: Some("/art/fmrpack_faces_cutout_icon.jpg".into()),
             channel: None,
             multi_fm_graphics: true,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
         },
     ]
 }
@@ -965,6 +1193,10 @@ pub fn merge_cdn_catalog_json(items: &mut Vec<CatalogItem>, val: &serde_json::Va
                 icon_url: Some("/brand/app-icon.png".into()),
                 channel: None,
             multi_fm_graphics: false,
+            min_tier: None,
+            supporter_release_at: None,
+            public_release_at: None,
+            requires_protected_download: None,
             });
         }
     }
@@ -1036,6 +1268,97 @@ const KNOWN_FMREDUX_MODS: &[PreinstalledModSpec] = &[
         log_hint: "",
         executes_code: false,
         fallback_version: "1.0.0",
+    },
+    PreinstalledModSpec {
+        id: "fmredux.modular-scoreboard",
+        name: "FMRedux Modüler Süper Lig Skorbord Eklentisi",
+        category: ModCategory::Ui,
+        active_rel: "BepInEx/plugins/FMReduxModularScoreboard",
+        disabled_rel: "BepInEx/plugins_disabled/FMReduxModularScoreboard",
+        target: "BepInEx/plugins/FMReduxModularScoreboard",
+        marker_dll: Some("FMReduxModularScoreboard.dll"),
+        config_file: Some("BepInEx/config/tr.fmredux.modularscoreboard.cfg"),
+        log_hint: "FMRedux Moduler Super Lig Skorbord",
+        executes_code: true,
+        fallback_version: "1.0.0",
+    },
+    PreinstalledModSpec {
+        id: "fmredux.superlig-stadyum-3d",
+        name: "FMRedux 3D Stadyum Yaması (Süper Lig)",
+        category: ModCategory::Stadium,
+        active_rel: "BepInEx/plugins/FMReduxStadiums",
+        disabled_rel: "BepInEx/plugins_disabled/FMReduxStadiums",
+        target: "BepInEx/plugins/FMReduxStadiums",
+        marker_dll: Some("FMReduxStadiums.dll"),
+        config_file: Some("BepInEx/config/tr.fmredux.stadiums.cfg"),
+        log_hint: "FMRedux Super Lig 3D Stadiums",
+        executes_code: true,
+        fallback_version: "5.6.4",
+    },
+    PreinstalledModSpec {
+        id: "fmredux.superlig-atmosfer",
+        name: "FMRedux 3D Maç Günü Atmosfer Yaması",
+        category: ModCategory::Plugin,
+        active_rel: "BepInEx/plugins/FMReduxAtmosfer",
+        disabled_rel: "BepInEx/plugins_disabled/FMReduxAtmosfer",
+        target: "BepInEx/plugins/FMReduxAtmosfer",
+        marker_dll: Some("FMReduxAtmosfer.dll"),
+        config_file: Some("BepInEx/config/tr.fm27.superligatmosfer.cfg"),
+        log_hint: "FMRedux Super Lig Atmosfer",
+        executes_code: true,
+        fallback_version: "1.1.0",
+    },
+    PreinstalledModSpec {
+        id: "fmredux.pitch-weather",
+        name: "FMRedux Real Pitch & Weather (Fotoğrafik Çim & Dinamik Hava)",
+        category: ModCategory::Plugin,
+        active_rel: "BepInEx/plugins/FMReduxPitchWeather",
+        disabled_rel: "BepInEx/plugins_disabled/FMReduxPitchWeather",
+        target: "BepInEx/plugins/FMReduxPitchWeather",
+        marker_dll: Some("FMReduxPitchWeather.dll"),
+        config_file: None,
+        log_hint: "FMRedux Real Pitch",
+        executes_code: true,
+        fallback_version: "4.3.0",
+    },
+    PreinstalledModSpec {
+        id: "fmredux.manager-portrait",
+        name: "FMRedux Manager Portrait (Oyun İçi Global Menajer Portresi)",
+        category: ModCategory::Ui,
+        active_rel: "BepInEx/plugins/FMReduxManagerPortrait",
+        disabled_rel: "BepInEx/plugins_disabled/FMReduxManagerPortrait",
+        target: "BepInEx/plugins/FMReduxManagerPortrait",
+        marker_dll: Some("FMReduxManagerPortrait.dll"),
+        config_file: None,
+        log_hint: "FMRedux Manager Portrait",
+        executes_code: true,
+        fallback_version: "1.0.1",
+    },
+    PreinstalledModSpec {
+        id: "fmredux.english-commentary",
+        name: "FM27 Canlı İngilizce Spiker Paketi (Peter Drury + Ally McCoist)",
+        category: ModCategory::Plugin,
+        active_rel: "BepInEx/plugins/FM27EnglishCommentary",
+        disabled_rel: "BepInEx/plugins_disabled/FM27EnglishCommentary",
+        target: "BepInEx/plugins/FM27EnglishCommentary",
+        marker_dll: Some("FM27EnglishCommentary.dll"),
+        config_file: Some("BepInEx/config/tr.fm27.turkishcommentary.cfg"),
+        log_hint: "FM27 English Broadcast Commentary",
+        executes_code: true,
+        fallback_version: "7.0.0",
+    },
+    PreinstalledModSpec {
+        id: "fmredux.club-hud",
+        name: "FMRedux Club HUD",
+        category: ModCategory::Ui,
+        active_rel: "BepInEx/plugins/FMReduxClubHUD",
+        disabled_rel: "BepInEx/plugins_disabled/FMReduxClubHUD",
+        target: "BepInEx/plugins/FMReduxClubHUD",
+        marker_dll: Some("FMReduxClubHUD.dll"),
+        config_file: Some("BepInEx/config/tr.fmredux.clubhud.cfg"),
+        log_hint: "FMRedux Club HUD",
+        executes_code: true,
+        fallback_version: "1.5.2",
     },
 ];
 
@@ -1271,7 +1594,14 @@ pub fn reconcile_preinstalled_fmredux_mods(state: &mut LauncherState) -> bool {
                 }],
                 requires: ModRequires {
                     bepinex: spec.marker_dll.map(|_| ">=6.0.0-be.738".to_string()),
-                    mods: vec![],
+                    mods: if spec.id == "fmredux.modular-scoreboard" {
+                        vec![crate::manifest::ModDep {
+                            id: "fmredux.broadcast-ui".to_string(),
+                            version: Some(">=5.4.0-beta.6".to_string()),
+                        }]
+                    } else {
+                        vec![]
+                    },
                 },
                 conflicts: vec![],
                 config_file: spec.config_file.map(|s| s.to_string()),
@@ -2212,12 +2542,15 @@ pub fn conflicting_facepack_sibling(mod_id: &str) -> Option<&'static str> {
     match mod_id {
         "fmredux.faces-full" => Some("fmredux.faces-cutout-full"),
         "fmredux.faces-cutout-full" => Some("fmredux.faces-full"),
+        "fmredux.turkce-spiker" => Some("fmredux.english-commentary"),
+        "fmredux.english-commentary" => Some("fmredux.turkce-spiker"),
         _ => None,
     }
 }
 
-/// Ensures `fmredux.faces-full` (Formalı) and `fmredux.faces-cutout-full` (Cut-Out) are never active at the same time.
-/// Automatically disables the sibling on FM27 and unmounts all its secondary FM target junctions.
+/// Ensures mutually exclusive sibling mods (`faces-full` ↔ `faces-cutout-full`,
+/// `turkce-spiker` ↔ `english-commentary`) are never active at the same time.
+/// Automatically disables the sibling on FM27 and unmounts any secondary FM target junctions.
 pub fn enforce_facepack_mutual_exclusion(
     state: &mut LauncherState,
     enabling_mod_id: &str,
@@ -2405,6 +2738,24 @@ pub fn install_from_source_with_progress(
     auto_enable: bool,
     fm_running: bool,
     progress_cb: Option<&(dyn Fn(usize, usize) + Sync)>,
+) -> Result<(InstalledMod, ToggleResult), String> {
+    install_from_source_with_expected_id(
+        state,
+        source_path,
+        auto_enable,
+        fm_running,
+        progress_cb,
+        None,
+    )
+}
+
+pub fn install_from_source_with_expected_id(
+    state: &mut LauncherState,
+    source_path: &Path,
+    auto_enable: bool,
+    fm_running: bool,
+    progress_cb: Option<&(dyn Fn(usize, usize) + Sync)>,
+    expected_mod_id: Option<&str>,
 ) -> Result<(InstalledMod, ToggleResult), String> {
     if !source_path.exists() {
         return Err(format!("Kaynak bulunamadı: {}", source_path.display()));
@@ -2607,6 +2958,27 @@ pub fn install_from_source_with_progress(
         (m, TrustLevel::LocalUnsigned)
     };
 
+    if let Some(exp_id) = expected_mod_id.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        let exp_slug = exp_id.strip_prefix("fmredux.").unwrap_or(exp_id);
+        let id_matches = manifest.id.eq_ignore_ascii_case(exp_id)
+            || remote_slug_matches_mod_id(&manifest.id, exp_slug);
+        let safe_new_signed_mod = trust == TrustLevel::Verified
+            && !state.installed_mods.iter().any(|m| m.id.eq_ignore_ascii_case(exp_id))
+            && !state
+                .installed_mods
+                .iter()
+                .any(|m| m.id.eq_ignore_ascii_case(&manifest.id))
+            && !builtin_catalog_items()
+                .iter()
+                .any(|b| b.id.eq_ignore_ascii_case(&manifest.id) && !b.id.eq_ignore_ascii_case(exp_id));
+        if !id_matches && !safe_new_signed_mod {
+            return Err(format!(
+                "Paket kimliği uyuşmazlığı: beklenen '{}', arşiv içindeki '{}'. Bozuk paket kurulumu diğer modunuzu korumak için engellendi.",
+                exp_id, manifest.id
+            ));
+        }
+    }
+
     let pkg_dest = PathBuf::from(&state.library_dir)
         .join("packages")
         .join(&manifest.id)
@@ -2686,6 +3058,36 @@ pub fn install_from_source_with_progress(
     Ok((installed, toggle_res))
 }
 
+pub fn satisfies_mod_version_req(installed_ver: &str, req_opt: Option<&str>) -> bool {
+    let Some(raw) = req_opt.map(|s| s.trim()).filter(|s| !s.is_empty() && *s != "*") else {
+        return true;
+    };
+    let (op, target) = if let Some(rest) = raw.strip_prefix(">=") {
+        (">=", rest.trim())
+    } else if let Some(rest) = raw.strip_prefix('>') {
+        (">", rest.trim())
+    } else if let Some(rest) = raw.strip_prefix("==") {
+        ("=", rest.trim())
+    } else if let Some(rest) = raw.strip_prefix('=') {
+        ("=", rest.trim())
+    } else if let Some(rest) = raw.strip_prefix('^') {
+        (">=", rest.trim())
+    } else if let Some(rest) = raw.strip_prefix('~') {
+        (">=", rest.trim())
+    } else {
+        (">=", raw)
+    };
+    if target.is_empty() {
+        return true;
+    }
+    let ord = crate::updater::compare_semver(installed_ver, target);
+    match op {
+        ">" => ord == std::cmp::Ordering::Greater,
+        "=" => ord == std::cmp::Ordering::Equal,
+        _ => ord != std::cmp::Ordering::Less,
+    }
+}
+
 pub fn set_mod_enabled_with_fm_check(
     state: &mut LauncherState,
     mod_id: &str,
@@ -2697,8 +3099,59 @@ pub fn set_mod_enabled_with_fm_check(
     }
 
     let mut auto_disabled: Option<String> = None;
+    let mut dep_ids_to_enable: Vec<String> = Vec::new();
+    let mut dependent_ids_to_disable: Vec<(String, String)> = Vec::new();
+
     if enabled && !fm_running {
         auto_disabled = enforce_facepack_mutual_exclusion(state, mod_id);
+        if let Some(m) = state.installed_mods.iter().find(|x| x.id == mod_id) {
+            if let Some(ver) = m.versions.iter().find(|v| v.version == m.active_version) {
+                for dep in &ver.manifest.requires.mods {
+                    if !dep.id.eq_ignore_ascii_case(mod_id)
+                        && state
+                            .installed_mods
+                            .iter()
+                            .any(|x| x.id.eq_ignore_ascii_case(&dep.id))
+                    {
+                        if let Some(real_dep) = state
+                            .installed_mods
+                            .iter()
+                            .find(|x| x.id.eq_ignore_ascii_case(&dep.id))
+                        {
+                            dep_ids_to_enable.push(real_dep.id.clone());
+                        }
+                    }
+                }
+            }
+        }
+    } else if !enabled && !fm_running {
+        let enabled_now: Vec<String> = state
+            .active_profile()
+            .map(|p| p.enabled_mods.clone())
+            .unwrap_or_default();
+        for other in &state.installed_mods {
+            if other.id.eq_ignore_ascii_case(mod_id) || !enabled_now.contains(&other.id) {
+                continue;
+            }
+            if let Some(ver) = other
+                .versions
+                .iter()
+                .find(|v| v.version == other.active_version)
+            {
+                if ver
+                    .manifest
+                    .requires
+                    .mods
+                    .iter()
+                    .any(|d| d.id.eq_ignore_ascii_case(mod_id))
+                {
+                    dependent_ids_to_disable.push((other.id.clone(), other.name.clone()));
+                }
+            }
+        }
+        if let Some((_, first_name)) = dependent_ids_to_disable.first() {
+            auto_disabled = Some(first_name.clone());
+        }
     }
 
     if let Some(prof) = state.active_profile_mut() {
@@ -2706,8 +3159,16 @@ pub fn set_mod_enabled_with_fm_check(
             if !prof.enabled_mods.iter().any(|x| x == mod_id) {
                 prof.enabled_mods.push(mod_id.to_string());
             }
+            for dep_id in &dep_ids_to_enable {
+                if !prof.enabled_mods.iter().any(|x| x == dep_id) {
+                    prof.enabled_mods.push(dep_id.clone());
+                }
+            }
         } else {
             prof.enabled_mods.retain(|x| x != mod_id);
+            for (dep_id, _) in &dependent_ids_to_disable {
+                prof.enabled_mods.retain(|x| x != dep_id);
+            }
         }
     }
 
@@ -2735,6 +3196,18 @@ pub fn set_mod_enabled_with_fm_check(
                 m.enabled_targets.push("fm27".into());
             }
         } else {
+            m.enabled_targets.retain(|x| x != "fm27");
+        }
+    }
+    for dep_id in &dep_ids_to_enable {
+        if let Some(m) = state.installed_mods.iter_mut().find(|x| x.id == *dep_id) {
+            if !m.enabled_targets.iter().any(|x| x == "fm27") {
+                m.enabled_targets.push("fm27".into());
+            }
+        }
+    }
+    for (dep_id, _) in &dependent_ids_to_disable {
+        if let Some(m) = state.installed_mods.iter_mut().find(|x| x.id == *dep_id) {
             m.enabled_targets.retain(|x| x != "fm27");
         }
     }
@@ -2812,7 +3285,7 @@ pub async fn install_from_url(
 ) -> Result<PathBuf, String> {
     let safe_url = validate_https_url(url, false)?;
     clear_download_abort(mod_id);
-    let expected_norm = if let Some(expected) = expected_sha256 {
+    let mut expected_norm = if let Some(expected) = expected_sha256 {
         let trimmed = expected.trim();
         if trimmed.len() != 64 || !trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err("Geçersiz beklenen SHA-256 imza biçimi.".into());
@@ -2822,13 +3295,35 @@ pub async fn install_from_url(
         None
     };
 
+    // If `safe_url` is an authenticated fmredux.com `/api/v1/mods/<slug>/download` ticket
+    // endpoint, resolve it into a short-lived R2 presigned / redirect URL using our session
+    // cookie + device hash without ever forwarding `Cookie` to the storage/CDN host.
+    let ticket_url = if crate::security::is_trusted_fmredux_mod_download_api_url(&safe_url) {
+        Some(safe_url.clone())
+    } else {
+        None
+    };
+    let mut active_download_url = if let Some(ref ticket) = ticket_url {
+        let resolved = crate::auth::resolve_protected_download_endpoint_url(ticket).await?;
+        if expected_norm.is_none() {
+            expected_norm = resolved.sha256;
+        }
+        resolved.download_url
+    } else {
+        safe_url.clone()
+    };
+
     // Use connect + read idle timeouts (NO total request timeout!) so 1.8 GB packs never abort at 10 min on slower connections.
     let client = crate::security::build_resilient_http_client(25, Some(45), None)?;
 
     let tmp_dir = PathBuf::from(library_dir).join("tmp_downloads");
     fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
     let clean_name = slugify_id(mod_id);
-    let archive_ext = if safe_url.to_ascii_lowercase().contains(".fmrpack") {
+    let active_no_query = active_download_url
+        .split('?')
+        .next()
+        .unwrap_or(&active_download_url);
+    let archive_ext = if active_no_query.to_ascii_lowercase().contains(".fmrpack") {
         "fmrpack"
     } else {
         "zip"
@@ -2837,8 +3332,15 @@ pub async fn install_from_url(
     let meta_path = tmp_dir.join(format!("{clean_name}.{archive_ext}.part.meta"));
     let zip_path = tmp_dir.join(format!("{clean_name}.{archive_ext}"));
 
-    // Resume from an existing .part file if it matches the exact same URL + SHA-256
-    let meta_sig = format!("{}|{}", safe_url, expected_norm.as_deref().unwrap_or(""));
+    // Resume from an existing .part file if it matches the exact same SHA-256 (so refreshed
+    // presigned URLs for early-access downloads never restart from 0%) or base URL.
+    let base_url_no_query = safe_url.split('?').next().unwrap_or(&safe_url);
+    let legacy_meta_sig = format!("{}|{}", safe_url, expected_norm.as_deref().unwrap_or(""));
+    let meta_sig = if let Some(ref sha) = expected_norm {
+        format!("sha256:{sha}")
+    } else {
+        format!("url:{base_url_no_query}")
+    };
     let mut downloaded: u64 = 0;
     let mut total: u64 = 0;
     if part_path.is_file() {
@@ -2846,7 +3348,7 @@ pub async fn install_from_url(
             let mut lines = raw_meta.lines();
             let saved_sig = lines.next().unwrap_or("");
             let saved_total = lines.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-            if saved_sig == meta_sig {
+            if saved_sig == meta_sig || saved_sig == legacy_meta_sig {
                 let existing_len = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
                 if existing_len > 0 && (saved_total == 0 || existing_len <= saved_total) {
                     downloaded = existing_len;
@@ -2878,7 +3380,7 @@ pub async fn install_from_url(
         }
         attempt += 1;
 
-        let mut req = client.get(&safe_url);
+        let mut req = client.get(&active_download_url);
         if downloaded > 0 {
             req = req.header(reqwest::header::RANGE, format!("bytes={downloaded}-"));
         }
@@ -2909,6 +3411,21 @@ pub async fn install_from_url(
             continue;
         }
         if !status.is_success() {
+            // Refresh short-lived R2 presigned URLs automatically if they expire mid-download.
+            if (status == reqwest::StatusCode::UNAUTHORIZED
+                || status == reqwest::StatusCode::FORBIDDEN)
+                && attempt < MAX_ATTEMPTS
+            {
+                if let Some(ref ticket) = ticket_url {
+                    if let Ok(refreshed) =
+                        crate::auth::resolve_protected_download_endpoint_url(ticket).await
+                    {
+                        active_download_url = refreshed.download_url;
+                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        continue;
+                    }
+                }
+            }
             last_err = format!("Sunucu hatası: HTTP {status}");
             if status.is_server_error() && attempt < MAX_ATTEMPTS {
                 tokio::time::sleep(std::time::Duration::from_secs((attempt as u64).min(5))).await;
@@ -2953,8 +3470,8 @@ pub async fn install_from_url(
         };
 
         let mut stream = resp.bytes_stream();
-        let limit_bps = crate::auth::current_download_limit_bps();
-        let speed_limited = limit_bps.is_some();
+        let limit_bps: Option<u64> = None;
+        let speed_limited = false;
         let session_started = std::time::Instant::now();
         let mut session_bytes: u64 = 0;
         let mut last_emit = std::time::Instant::now();
@@ -4269,5 +4786,348 @@ mod tests {
         assert_eq!(compute_throttle_sleep_ms(two_mb * 4, 500, None), 0);
         assert_eq!(compute_throttle_sleep_ms(two_mb * 2, 1000, Some(two_mb)), 1000);
         assert_eq!(compute_throttle_sleep_ms(two_mb, 1500, Some(two_mb)), 0);
+    }
+
+    #[test]
+    fn rejects_mismatched_manifest_id_before_mutating_installed_mods() {
+        let tmp = tempdir().unwrap();
+        let game = tmp.path().join("FM27");
+        let lib = tmp.path().join("Lib");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir_all(&lib).unwrap();
+        let mut st = LauncherState::new_default(&game, &lib);
+
+        // Seed existing spiker mod at v7.0.1-beta.1
+        st.installed_mods.push(InstalledMod {
+            id: "fmredux.turkce-spiker".into(),
+            name: "FM27 Türkçe Canlı Spiker".into(),
+            author: "FMRedux".into(),
+            category: ModCategory::Plugin,
+            active_version: "7.0.1-beta.1".into(),
+            versions: vec![],
+            auto_update: true,
+            support_url: None,
+            multi_fm_graphics: false,
+            enabled_targets: vec!["fm27".into()],
+        });
+
+        // Build a malicious/mis-signed package claiming id=fmredux.turkce-spiker v4.6.0
+        let bad_dir = tmp.path().join("bad_bui");
+        fs::create_dir_all(&bad_dir).unwrap();
+        let dll = bad_dir.join("FMReduxBroadcastUI.dll");
+        fs::write(&dll, b"DUMMY_DLL").unwrap();
+        let dll_sha = sha256_file(&dll).unwrap();
+        fs::write(
+            bad_dir.join("fmredux.json"),
+            format!(
+                r#"{{
+              "schema": 1,
+              "id": "fmredux.turkce-spiker",
+              "name": "Wrong Manifest",
+              "version": "4.6.0",
+              "author": "FMRedux",
+              "category": "plugin",
+              "game": {{ "fm": "27" }},
+              "install": [{{ "from": "", "to": "BepInEx/plugins/FM27TurkishCommentary/" }}],
+              "license": "Proprietary",
+              "access": "public",
+              "executesCode": true,
+              "files": [{{ "path": "FMReduxBroadcastUI.dll", "sha256": "{dll_sha}", "size": 9 }}]
+            }}"#
+            ),
+        )
+        .unwrap();
+
+        let err = install_from_source_with_expected_id(
+            &mut st,
+            &bad_dir,
+            false,
+            false,
+            None,
+            Some("fmredux.broadcast-ui"),
+        )
+        .expect_err("Mismatched manifest ID must be rejected");
+        assert!(err.contains("uyuşmazlığı"), "unexpected err: {err}");
+        assert_eq!(st.installed_mods.len(), 1);
+        assert_eq!(st.installed_mods[0].active_version, "7.0.1-beta.1");
+    }
+
+    #[test]
+    fn verifies_repacked_broadcast_ui_beta5_zip_if_present() {
+        let zip_path = Path::new(r"D:\FMRedux\releases\FMRedux_Broadcast_UI_v5.4.0-beta.5_FM27.zip");
+        if !zip_path.is_file() {
+            return;
+        }
+        let tmp = tempdir().unwrap();
+        let game = tmp.path().join("FM27");
+        let lib = tmp.path().join("Lib");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir_all(&lib).unwrap();
+        let mut st = LauncherState::new_default(&game, &lib);
+
+        let (installed, _) = install_from_source_with_expected_id(
+            &mut st,
+            zip_path,
+            false,
+            false,
+            None,
+            Some("fmredux.broadcast-ui"),
+        )
+        .expect("Repacked Broadcast UI v5.4.0-beta.5 must install cleanly");
+        assert_eq!(installed.id, "fmredux.broadcast-ui");
+        assert_eq!(installed.active_version, "5.4.0-beta.5");
+        assert_eq!(installed.versions[0].trust, TrustLevel::Verified);
+        assert_eq!(
+            installed.versions[0].manifest.install[0].to,
+            "BepInEx/plugins/FMReduxBroadcastUI/"
+        );
+    }
+
+    #[test]
+    fn modular_scoreboard_slug_aliases_match() {
+        for alias in [
+            "moduler-superlig-skorbord",
+            "modular-scoreboard",
+            "moduler-skorbord",
+            "fmredux-modular-scoreboard",
+            "superlig-skorbord",
+            "modular-superlig-scoreboard",
+        ] {
+            assert!(
+                matches_builtin_slug("moduler-superlig-skorbord", alias),
+                "matches_builtin_slug failed for {alias}"
+            );
+            assert!(
+                remote_slug_matches_mod_id("fmredux.modular-scoreboard", alias),
+                "remote_slug_matches_mod_id failed for {alias}"
+            );
+        }
+        assert!(!remote_slug_matches_mod_id("fmredux.turkce-spiker", "modular-scoreboard"));
+        assert!(!matches_builtin_slug("tv-yayin-paketi", "modular-scoreboard"));
+    }
+
+    #[test]
+    fn satisfies_mod_version_req_handles_prerelease_and_stable() {
+        assert!(satisfies_mod_version_req("5.4.0-beta.6", Some(">=5.4.0-beta.6")));
+        assert!(satisfies_mod_version_req("5.4.0-beta.7", Some(">=5.4.0-beta.6")));
+        assert!(satisfies_mod_version_req("5.4.0", Some(">=5.4.0-beta.6")));
+        assert!(!satisfies_mod_version_req("5.4.0-beta.5", Some(">=5.4.0-beta.6")));
+        assert!(!satisfies_mod_version_req("5.3.9", Some(">=5.4.0-beta.6")));
+        assert!(satisfies_mod_version_req("1.0.0", None));
+        assert!(satisfies_mod_version_req("1.0.0", Some("*")));
+    }
+
+    #[test]
+    fn enabling_mod_auto_enables_installed_dependency_and_disabling_dependency_auto_disables_dependent() {
+        let tmp = tempdir().unwrap();
+        let game = tmp.path().join("FM27");
+        let lib = tmp.path().join("Lib");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir_all(&lib).unwrap();
+        let mut st = LauncherState::new_default(&game, &lib);
+
+        let bui_pkg = lib.join("packages/fmredux.broadcast-ui/5.4.0-beta.6");
+        let msb_pkg = lib.join("packages/fmredux.modular-scoreboard/1.0.0-beta.1");
+        fs::create_dir_all(&bui_pkg).unwrap();
+        fs::create_dir_all(&msb_pkg).unwrap();
+        fs::write(bui_pkg.join("FMReduxBroadcastUI.dll"), b"bui").unwrap();
+        fs::write(msb_pkg.join("FMReduxModularScoreboard.dll"), b"msb").unwrap();
+
+        let make_ver = |id: &str, name: &str, ver: &str, dir: &Path, dll: &str, deps: Vec<crate::manifest::ModDep>| {
+            InstalledModVersion {
+                version: ver.into(),
+                package_dir: dir.to_string_lossy().to_string(),
+                manifest: ModManifest {
+                    schema: 1,
+                    id: id.into(),
+                    name: name.into(),
+                    summary: None,
+                    version: ver.into(),
+                    author: "FMRedux".into(),
+                    category: ModCategory::Ui,
+                    game: GameCompat {
+                        fm: "27".into(),
+                        build_min: None,
+                        build_max: None,
+                    },
+                    install: vec![InstallRule {
+                        from: "".into(),
+                        to: format!("BepInEx/plugins/{}/", dll.trim_end_matches(".dll")),
+                        overwrite: OverwriteMode::Always,
+                    }],
+                    requires: ModRequires {
+                        bepinex: Some(">=6.0.0-be.738".into()),
+                        mods: deps,
+                    },
+                    conflicts: vec![],
+                    config_file: None,
+                    config_schema: None,
+                    license: "Proprietary".into(),
+                    access: AccessTier::Public,
+                    contains_licensed_assets: false,
+                    executes_code: true,
+                    support_url: None,
+                    homepage_url: None,
+                    changelog: None,
+                    files: vec![ManifestFile {
+                        path: dll.into(),
+                        sha256: "0".repeat(64),
+                        size: 3,
+                    }],
+                    signature: None,
+                },
+                trust: TrustLevel::Verified,
+                installed_at: "now".into(),
+            }
+        };
+
+        st.installed_mods.push(InstalledMod {
+            id: "fmredux.broadcast-ui".into(),
+            name: "FMRedux TV Yayın Paketi".into(),
+            author: "FMRedux".into(),
+            category: ModCategory::Ui,
+            active_version: "5.4.0-beta.6".into(),
+            versions: vec![make_ver(
+                "fmredux.broadcast-ui",
+                "FMRedux TV Yayın Paketi",
+                "5.4.0-beta.6",
+                &bui_pkg,
+                "FMReduxBroadcastUI.dll",
+                vec![],
+            )],
+            auto_update: true,
+            support_url: None,
+            multi_fm_graphics: false,
+            enabled_targets: vec![],
+        });
+        st.installed_mods.push(InstalledMod {
+            id: "fmredux.modular-scoreboard".into(),
+            name: "FMRedux Modüler Süper Lig Skorbord".into(),
+            author: "FMRedux".into(),
+            category: ModCategory::Ui,
+            active_version: "1.0.0-beta.1".into(),
+            versions: vec![make_ver(
+                "fmredux.modular-scoreboard",
+                "FMRedux Modüler Süper Lig Skorbord",
+                "1.0.0-beta.1",
+                &msb_pkg,
+                "FMReduxModularScoreboard.dll",
+                vec![crate::manifest::ModDep {
+                    id: "fmredux.broadcast-ui".into(),
+                    version: Some(">=5.4.0-beta.6".into()),
+                }],
+            )],
+            auto_update: true,
+            support_url: None,
+            multi_fm_graphics: false,
+            enabled_targets: vec![],
+        });
+
+        let res_on =
+            set_mod_enabled_with_fm_check(&mut st, "fmredux.modular-scoreboard", true, false)
+                .unwrap();
+        assert!(res_on.enabled);
+        let enabled_after_on = st.active_profile().unwrap().enabled_mods.clone();
+        assert!(enabled_after_on.contains(&"fmredux.modular-scoreboard".to_string()));
+        assert!(enabled_after_on.contains(&"fmredux.broadcast-ui".to_string()));
+
+        let res_off =
+            set_mod_enabled_with_fm_check(&mut st, "fmredux.broadcast-ui", false, false).unwrap();
+        assert!(!res_off.enabled);
+        assert_eq!(
+            res_off.auto_disabled_mod.as_deref(),
+            Some("FMRedux Modüler Süper Lig Skorbord")
+        );
+        let enabled_after_off = st.active_profile().unwrap().enabled_mods.clone();
+        assert!(!enabled_after_off.contains(&"fmredux.broadcast-ui".to_string()));
+        assert!(!enabled_after_off.contains(&"fmredux.modular-scoreboard".to_string()));
+    }
+
+    #[test]
+    fn enforces_mutual_exclusion_between_turkish_and_english_commentary() {
+        let tmp = tempdir().unwrap();
+        let game = tmp.path().join("FM27");
+        let lib = tmp.path().join("Lib");
+        let tr_pkg = lib.join("packages/fmredux.turkce-spiker/7.0.0");
+        let en_pkg = lib.join("packages/fmredux.english-commentary/1.0.0");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir_all(&tr_pkg).unwrap();
+        fs::create_dir_all(&en_pkg).unwrap();
+        fs::write(tr_pkg.join("FM27TurkishCommentary.dll"), b"tr").unwrap();
+        fs::write(en_pkg.join("FM27TurkishCommentary.dll"), b"en").unwrap();
+
+        let mk_ver = |id: &str, name: &str, ver: &str, pkg: &Path| InstalledModVersion {
+            version: ver.into(),
+            package_dir: pkg.to_string_lossy().to_string(),
+            manifest: ModManifest {
+                schema: 1,
+                id: id.into(),
+                name: name.into(),
+                summary: None,
+                version: ver.into(),
+                author: "FMRedux".into(),
+                category: ModCategory::Plugin,
+                game: GameCompat {
+                    fm: "27".into(),
+                    build_min: None,
+                    build_max: None,
+                },
+                requires: ModRequires::default(),
+                conflicts: vec![],
+                install: vec![InstallRule {
+                    from: "FM27TurkishCommentary.dll".into(),
+                    to: "BepInEx/plugins/FM27TurkishCommentary/FM27TurkishCommentary.dll".into(),
+                    overwrite: OverwriteMode::Always,
+                }],
+                config_file: None,
+                config_schema: None,
+                license: "free".into(),
+                access: AccessTier::Public,
+                contains_licensed_assets: false,
+                executes_code: true,
+                support_url: None,
+                homepage_url: None,
+                changelog: None,
+                files: vec![],
+                signature: None,
+            },
+            trust: TrustLevel::Verified,
+            installed_at: "now".into(),
+        };
+
+        let mut st = LauncherState::new_default(&game, &lib);
+        st.installed_mods.push(InstalledMod {
+            id: "fmredux.turkce-spiker".into(),
+            name: "Türkçe Spiker".into(),
+            author: "FMRedux".into(),
+            category: ModCategory::Plugin,
+            active_version: "7.0.0".into(),
+            versions: vec![mk_ver("fmredux.turkce-spiker", "Türkçe Spiker", "7.0.0", &tr_pkg)],
+            auto_update: true,
+            support_url: None,
+            multi_fm_graphics: false,
+            enabled_targets: vec![],
+        });
+        st.installed_mods.push(InstalledMod {
+            id: "fmredux.english-commentary".into(),
+            name: "English Commentary".into(),
+            author: "FMRedux".into(),
+            category: ModCategory::Plugin,
+            active_version: "1.0.0".into(),
+            versions: vec![mk_ver("fmredux.english-commentary", "English Commentary", "1.0.0", &en_pkg)],
+            auto_update: true,
+            support_url: None,
+            multi_fm_graphics: false,
+            enabled_targets: vec![],
+        });
+
+        let r1 = set_mod_enabled_with_fm_check(&mut st, "fmredux.turkce-spiker", true, false).unwrap();
+        assert!(r1.enabled);
+        assert_eq!(st.active_profile().unwrap().enabled_mods, vec!["fmredux.turkce-spiker"]);
+
+        let r2 = set_mod_enabled_with_fm_check(&mut st, "fmredux.english-commentary", true, false).unwrap();
+        assert!(r2.enabled);
+        assert_eq!(r2.auto_disabled_mod.as_deref(), Some("Türkçe Spiker"));
+        assert_eq!(st.active_profile().unwrap().enabled_mods, vec!["fmredux.english-commentary"]);
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "launcher"
-version = "0.1.7"
+version = "0.1.14"
 description = "FMRedux Launcher — Football Manager 27 Mod Platformu"
 authors = ["FMRedux (@aloneangel20_1)"]
 homepage = "https://fmredux.com"

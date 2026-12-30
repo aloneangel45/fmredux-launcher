@@ -32,6 +32,32 @@ pub fn build_resilient_http_client(
         .map_err(|e| format!("HTTP istemcisi kurulamadı: {e}"))
 }
 
+/// Same resilient HTTP client as [`build_resilient_http_client`], but disables automatic
+/// redirect following so authenticated `Cookie` headers are never forwarded across origins.
+pub fn build_resilient_http_client_no_redirect(
+    connect_timeout_secs: u64,
+    read_timeout_secs: Option<u64>,
+    total_timeout_secs: Option<u64>,
+) -> Result<reqwest::Client, String> {
+    let mut b = reqwest::Client::builder()
+        .user_agent(concat!("FMReduxLauncher/", env!("CARGO_PKG_VERSION")))
+        .http1_only()
+        .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        .tcp_keepalive(Duration::from_secs(20))
+        .tcp_nodelay(true)
+        .pool_max_idle_per_host(0)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(connect_timeout_secs));
+    if let Some(rt) = read_timeout_secs {
+        b = b.read_timeout(Duration::from_secs(rt));
+    }
+    if let Some(tt) = total_timeout_secs {
+        b = b.timeout(Duration::from_secs(tt));
+    }
+    b.build()
+        .map_err(|e| format!("HTTP istemcisi kurulamadı: {e}"))
+}
+
 /// Formats a `reqwest::Error` with its root cause and an actionable GoodbyeDPI/DNS/AV hint.
 pub fn format_network_error(prefix: &str, err: &reqwest::Error) -> String {
     use std::error::Error as _;
@@ -143,7 +169,7 @@ pub fn validate_https_url(raw: &str, allow_local_dev: bool) -> Result<String, St
     if trimmed.is_empty() {
         return Err("URL boş olamaz.".into());
     }
-    if trimmed.len() > 1024 {
+    if trimmed.len() > 4096 {
         return Err("URL çok uzun.".into());
     }
     if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
@@ -180,12 +206,173 @@ pub fn validate_https_url(raw: &str, allow_local_dev: bool) -> Result<String, St
         return Err(format!("Geçersiz alan adı: {trimmed}"));
     }
 
-    let is_local = host_only.eq_ignore_ascii_case("localhost") || host_only == "127.0.0.1";
-    if !is_local && !host_only.contains('.') {
+    let is_local_name = host_only.eq_ignore_ascii_case("localhost") || host_only == "127.0.0.1";
+    if !allow_local_dev {
+        if authority.starts_with('[') || host_only.eq_ignore_ascii_case("localhost") {
+            return Err(format!("Güvenlik reddi: Yerel veya IPv6 adrese izin verilmez: {trimmed}"));
+        }
+        if let Ok(ip) = host_only.parse::<Ipv4Addr>() {
+            let octets = ip.octets();
+            let blocked = ip.is_loopback()
+                || ip.is_private()
+                || ip.is_link_local()
+                || ip.is_unspecified()
+                || octets[0] == 0
+                || octets[0] == 100 && (64..=127).contains(&octets[1]);
+            if blocked {
+                return Err(format!(
+                    "Güvenlik reddi: Özel veya yerel IP adresi engellendi: {trimmed}"
+                ));
+            }
+        }
+    }
+    if !is_local_name && !host_only.contains('.') {
         return Err(format!("Geçerli bir alan adı belirtilmeli: {trimmed}"));
     }
 
     Ok(trimmed.to_string())
+}
+
+/// Pins `apiBaseUrl` strictly to official FMRedux origins so a tampered `state.json`
+/// can never exfiltrate `fmredux_session` cookies or activation codes.
+pub fn validate_trusted_api_base_url(raw: &str) -> Result<String, String> {
+    let allow_local = cfg!(any(debug_assertions, test));
+    let safe = validate_https_url(raw, allow_local)?;
+    let trimmed = safe.trim_end_matches('/');
+    let lower = trimmed.to_ascii_lowercase();
+
+    if let Some(after) = lower.strip_prefix("https://") {
+        let host_and_path = after;
+        let (authority, rest) = match host_and_path.find('/') {
+            Some(i) => (&host_and_path[..i], &host_and_path[i..]),
+            None => (host_and_path, ""),
+        };
+        if (authority == "fmredux.com" || authority == "www.fmredux.com")
+            && (rest.is_empty() || rest == "/")
+        {
+            return Ok(trimmed.to_string());
+        }
+        return Err(
+            "Güvenlik reddi: API sunucusu yalnızca resmi https://fmredux.com olabilir.".into(),
+        );
+    }
+
+    if allow_local {
+        if let Some(after) = lower.strip_prefix("http://") {
+            let authority = after.split('/').next().unwrap_or("");
+            let host = authority.split(':').next().unwrap_or("");
+            if host == "localhost" || host == "127.0.0.1" {
+                return Ok(trimmed.to_string());
+            }
+        }
+    }
+
+    Err("Güvenlik reddi: API sunucusu yalnızca resmi https://fmredux.com olabilir.".into())
+}
+
+/// Pins self-update installer downloads strictly to official FMRedux CDN / site / GitHub release hosts.
+pub fn validate_trusted_self_update_url(raw: &str) -> Result<String, String> {
+    let safe = validate_https_url(raw, false)?;
+    let lower = safe.to_ascii_lowercase();
+    let after = lower
+        .strip_prefix("https://")
+        .ok_or_else(|| "Güvenlik reddi: Güncelleme bağlantısı HTTPS olmalıdır.".to_string())?;
+    let (authority, rest) = match after.find('/') {
+        Some(i) => (&after[..i], &after[i..]),
+        None => (after, ""),
+    };
+    let host = authority.split(':').next().unwrap_or("");
+    let trusted = match host {
+        "fmredux.com" | "www.fmredux.com" | "cdn.fmredux.com" | "objects.githubusercontent.com" => {
+            true
+        }
+        "github.com" => rest.starts_with("/aloneangel45/"),
+        _ => false,
+    };
+    if !trusted {
+        return Err(format!(
+            "Güvenlik reddi: Güvenilmeyen güncelleme kaynağı engellendi ({host})."
+        ));
+    }
+    Ok(safe)
+}
+
+/// Returns `Some(safe_origin)` when `raw` points to a trusted FMRedux authenticated mod download
+/// ticket endpoint (`/api/v1/mods/<slug>/download` or `/api/me/custom-orders/<orderRef>/download`,
+/// with optional `?version=...`).
+pub fn trusted_fmredux_mod_download_origin(raw: &str) -> Option<String> {
+    let allow_local = cfg!(any(debug_assertions, test));
+    let safe = validate_https_url(raw, allow_local).ok()?;
+    let (scheme, after_scheme) = safe.split_once("://")?;
+    let slash_idx = after_scheme.find('/')?;
+    let authority = &after_scheme[..slash_idx];
+    let origin = format!("{scheme}://{authority}");
+    let safe_origin = validate_trusted_api_base_url(&origin).ok()?;
+
+    let path_and_query = &after_scheme[slash_idx..];
+    let path_no_frag = path_and_query.split('#').next().unwrap_or(path_and_query);
+    let path_only = path_no_frag.split('?').next().unwrap_or(path_no_frag);
+    let trimmed_path = path_only.trim_end_matches('/');
+    let lower_path = trimmed_path.to_ascii_lowercase();
+
+    let (rest, allow_underscore) = if lower_path.starts_with("/api/v1/mods/") {
+        (&trimmed_path["/api/v1/mods/".len()..], false)
+    } else if lower_path.starts_with("/api/me/custom-orders/") {
+        (&trimmed_path["/api/me/custom-orders/".len()..], true)
+    } else {
+        return None;
+    };
+
+    let lower_rest = rest.to_ascii_lowercase();
+    if !lower_rest.ends_with("/download") {
+        return None;
+    }
+    let ident = &rest[..rest.len() - "/download".len()];
+    if ident.is_empty()
+        || !ident
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || (allow_underscore && b == b'_'))
+    {
+        return None;
+    }
+    Some(safe_origin)
+}
+
+/// Returns `Some(safe_origin)` when `raw` points to a trusted FMRedux personal custom-order
+/// license endpoint (`/api/me/custom-orders/<orderRef>/license`).
+pub fn trusted_fmredux_custom_order_license_origin(raw: &str) -> Option<String> {
+    let allow_local = cfg!(any(debug_assertions, test));
+    let safe = validate_https_url(raw, allow_local).ok()?;
+    let (scheme, after_scheme) = safe.split_once("://")?;
+    let slash_idx = after_scheme.find('/')?;
+    let authority = &after_scheme[..slash_idx];
+    let origin = format!("{scheme}://{authority}");
+    let safe_origin = validate_trusted_api_base_url(&origin).ok()?;
+
+    let path_and_query = &after_scheme[slash_idx..];
+    let path_no_frag = path_and_query.split('#').next().unwrap_or(path_and_query);
+    let path_only = path_no_frag.split('?').next().unwrap_or(path_no_frag);
+    let trimmed_path = path_only.trim_end_matches('/');
+    let lower_path = trimmed_path.to_ascii_lowercase();
+
+    if !lower_path.starts_with("/api/me/custom-orders/") || !lower_path.ends_with("/license") {
+        return None;
+    }
+    let order_ref = &trimmed_path
+        ["/api/me/custom-orders/".len()..trimmed_path.len() - "/license".len()];
+    if order_ref.is_empty()
+        || !order_ref
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return None;
+    }
+    Some(safe_origin)
+}
+
+/// Convenience wrapper for [`trusted_fmredux_mod_download_origin`].
+pub fn is_trusted_fmredux_mod_download_api_url(raw: &str) -> bool {
+    trusted_fmredux_mod_download_origin(raw).is_some()
 }
 
 /// Validates that `raw` points to a real directory on disk (never an executable, script, or regular file).
@@ -539,10 +726,38 @@ mod tests {
         assert!(validate_https_url("http://127.0.0.1:8080/api", true).is_ok());
         assert!(validate_https_url("http://fmredux.com", false).is_err());
         assert!(validate_https_url("http://localhost:3000", false).is_err());
+        assert!(validate_https_url("https://localhost/secret", false).is_err());
+        assert!(validate_https_url("https://127.0.0.1/x", false).is_err());
+        assert!(validate_https_url("https://192.168.1.10/x", false).is_err());
+        assert!(validate_https_url("https://10.0.0.1/x", false).is_err());
+        assert!(validate_https_url("https://172.16.5.4/x", false).is_err());
+        assert!(validate_https_url("https://169.254.169.254/latest/meta-data", false).is_err());
+        assert!(validate_https_url("https://[::1]/x", false).is_err());
         assert!(validate_https_url("file:///C:/Windows/System32/cmd.exe", false).is_err());
         assert!(validate_https_url("javascript:alert(1)", false).is_err());
         assert!(validate_https_url("https://fmredux.com@evil.com/payload.exe", false).is_err());
         assert!(validate_https_url("https://fmredux.com\n/evil", false).is_err());
+    }
+
+    #[test]
+    fn validates_trusted_api_base_and_self_update_urls() {
+        assert_eq!(
+            validate_trusted_api_base_url("https://fmredux.com/").unwrap(),
+            "https://fmredux.com"
+        );
+        assert!(validate_trusted_api_base_url("https://www.fmredux.com").is_ok());
+        assert!(validate_trusted_api_base_url("https://evil.com").is_err());
+        assert!(validate_trusted_api_base_url("https://fmredux.com.evil.com").is_err());
+        assert!(validate_trusted_api_base_url("https://fmredux.com/api").is_err());
+        assert!(validate_trusted_api_base_url("https://fmredux.com@evil.com").is_err());
+
+        assert!(validate_trusted_self_update_url("https://cdn.fmredux.com/launcher/setup.exe").is_ok());
+        assert!(validate_trusted_self_update_url("https://fmredux.com/downloads/setup.exe").is_ok());
+        assert!(validate_trusted_self_update_url("https://github.com/aloneangel45/fmredux-launcher/releases/download/v0.1.7/setup.exe").is_ok());
+        assert!(validate_trusted_self_update_url("https://objects.githubusercontent.com/abc/setup.exe").is_ok());
+        assert!(validate_trusted_self_update_url("https://github.com/evil/repo/releases/download/v1/setup.exe").is_err());
+        assert!(validate_trusted_self_update_url("https://evil.com/setup.exe").is_err());
+        assert!(validate_trusted_self_update_url("http://cdn.fmredux.com/launcher/setup.exe").is_err());
     }
 
     #[test]
@@ -694,5 +909,71 @@ mod tests {
         apply_real_name_fix(&game, false, false).unwrap();
         assert!(!real_name_fix_status(&game));
         assert!(db.join("lnc/all/fake.lnc").is_file());
+    }
+
+    #[test]
+    fn detects_trusted_fmredux_mod_download_endpoints_and_allows_long_presigned_urls() {
+        assert_eq!(
+            trusted_fmredux_mod_download_origin(
+                "https://fmredux.com/api/v1/mods/tv-yayin-paketi/download?version=5.4.0-beta.2"
+            )
+            .as_deref(),
+            Some("https://fmredux.com")
+        );
+        assert_eq!(
+            trusted_fmredux_mod_download_origin(
+                "https://www.fmredux.com/api/v1/mods/superlig-stadyum-3d/download"
+            )
+            .as_deref(),
+            Some("https://www.fmredux.com")
+        );
+        assert!(is_trusted_fmredux_mod_download_api_url(
+            "https://fmredux.com/api/v1/mods/fm24-skin-pack/download?version=27.2.5-beta.3"
+        ));
+        assert!(!is_trusted_fmredux_mod_download_api_url(
+            "https://cdn.fmredux.com/mods/tv-yayin-paketi/FMRedux_Broadcast_UI_v5.1.4_FM27.zip"
+        ));
+        assert!(!is_trusted_fmredux_mod_download_api_url(
+            "https://evil.example.com/api/v1/mods/tv-yayin-paketi/download"
+        ));
+        assert!(!is_trusted_fmredux_mod_download_api_url(
+            "https://fmredux.com/api/v1/mods/tv-yayin-paketi/license"
+        ));
+        assert!(!is_trusted_fmredux_mod_download_api_url(
+            "https://fmredux.com/api/v1/mods/../admin/download"
+        ));
+        assert!(!is_trusted_fmredux_mod_download_api_url(
+            "https://fmredux.com/api/v1/mods//download"
+        ));
+
+        let long_sig = "a".repeat(1200);
+        let presigned = format!(
+            "https://5b44416ca3d9e1bb4aa958282d4a8ee8.r2.cloudflarestorage.com/fmredux-releases/mods/tv-yayin-paketi/pkg.zip?X-Amz-Signature={long_sig}"
+        );
+        assert!(presigned.len() > 1024);
+        assert!(validate_https_url(&presigned, false).is_ok());
+
+        assert_eq!(
+            trusted_fmredux_mod_download_origin(
+                "https://fmredux.com/api/me/custom-orders/ORD_2026-001/download"
+            )
+            .as_deref(),
+            Some("https://fmredux.com")
+        );
+        assert_eq!(
+            trusted_fmredux_custom_order_license_origin(
+                "https://fmredux.com/api/me/custom-orders/ORD_2026-001/license"
+            )
+            .as_deref(),
+            Some("https://fmredux.com")
+        );
+        assert!(trusted_fmredux_custom_order_license_origin(
+            "https://evil.example.com/api/me/custom-orders/ORD_2026-001/license"
+        )
+        .is_none());
+        assert!(trusted_fmredux_custom_order_license_origin(
+            "https://fmredux.com/api/me/custom-orders/../admin/license"
+        )
+        .is_none());
     }
 }

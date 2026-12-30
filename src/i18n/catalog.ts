@@ -7,16 +7,23 @@ const EN_CATALOG: Record<
   "fmredux.turkce-spiker": {
     name: "FM27 Turkish Live Commentary (Yalçın Çetin + Nihat Kahveci)",
     summary:
-      "4,559 mastered voice clips, 781 player names, dual-booth live match engine, and Süper Lig pre-match TV intro. · Early naming structure credit: boka (newbieboka — sortitoutsi.net/content/78090)",
+      "Dual-booth live commentary engine with thousands of mastered clips, player spotlight, broadcast tempo modes, F9 in-game menu, and Süper Lig pre-match TV intro. · Early naming structure credit: boka (newbieboka — sortitoutsi.net/content/78090)",
     changelog:
-      "v5.4.0: Ed25519-signed launch release — dual-booth live commentary, 781 player calls, and Süper Lig TV pre-match intro.",
+      "v7.0+: Dual-booth live commentary, Non-Stop/Balanced/Critical tempo modes, Player Spotlight, and automatic vanilla subtitle hider.",
   },
   "fmredux.broadcast-ui": {
     name: "FMRedux Broadcast UI — Süper Lig & European TV Overlay",
     summary:
-      "18 live TV broadcast cards: live league standings, lineups by line, manager/card/sub morph animations, and 4K/Lite modes.",
+      "4K TV scoreboards across 8 tournaments (Süper Lig, 1. Lig, 2. Lig, 3. Lig, BAL, ZTK, Super Cup, Friendlies), top-right channel bugs, live other-match goal alerts, exterior flyovers, and Modular Scoreboard bridge.",
     changelog:
-      "v5.0.0: Ed25519-signed launch release — 18 live broadcast cards with Lite / Standard / Ultra performance presets.",
+      "v5.4.0+: 8 tournament scoreboards, channel bugs, live other-match goal alerts, and read-only BroadcastScorebugEventBus bridge for Modular Scoreboard.",
+  },
+  "fmredux.modular-scoreboard": {
+    name: "FMRedux Modular Süper Lig Scoreboard Add-on",
+    summary:
+      "Free 11-layout (V0–V10) modular scoreboard add-on with glass textures and 60 fps stinger animations exclusively for Trendyol Süper Lig matches. Other competitions keep Broadcast UI's scoreboard.",
+    changelog:
+      "11 layout presets (V0–V10), live goal/VAR/penalty/stats modules, and Broadcast UI v5.4.0+ event bridge. Coming soon to FMRedux Launcher.",
   },
   "fmredux.real-name-fix": {
     name: "FMRedux Real Name Fix (Self-Healing License & Real Names)",
@@ -64,29 +71,54 @@ const EN_CATALOG: Record<
       "Authentic 3D on-pitch matchday jerseys tailored specifically for the Football Manager 27 Unity engine.",
     changelog: "v2027.03: High-resolution 3D kits calibrated for the FM27 match engine.",
   },
-  "fmredux.logos-kits": {
-    name: "FM27 Real Clubs Logos, Kits & Trophies Pack",
+  "fmredux.manager-portrait": {
+    name: "FMRedux Manager Portrait (Global In-Game Manager Photo)",
     summary:
-      "High-resolution club crests, current-season kits, and competition trophies across Süper Lig and top 5 European leagues. Free forever.",
-    changelog: "High-resolution crests and kits pack coming soon with one-click install.",
+      "Displays your custom manager portrait across Profile, Top Bar, Inbox, News, Press Conferences, Club, and Squad screens with 2s live hot-reload.",
+    changelog:
+      "Global in-game manager portrait — rolling out publicly in the Big Update.",
   },
-  "fmredux.stadiums-3d": {
-    name: "FM27 3D Stadiums & Night Match Atmosphere Pack",
+  "fmredux.fm24-skin": {
+    name: "FMRedux FM24 Classic Theme Pack",
     summary:
-      "Realistic stadium floodlights, derby night lighting, LED pitch-side perimeter boards, and supporter banners.",
-    changelog: "3D matchday lighting and stadium atmosphere upgrade coming soon.",
+      "Refreshed dark theme bringing the classic Football Manager 24 interface layout and screen flow to FM27.",
+    changelog:
+      "FM27 27.2.1+ compatible classic theme — releasing publicly after tester sign-off.",
   },
-  "fmredux.faces-hd": {
-    name: "FM27 Süper Lig & Europe HD Cut-Out Faces Pack",
+  "fmredux.superlig-stadyum-3d": {
+    name: "FMRedux 3D Stadium Pack (Süper Lig)",
     summary:
-      "Thousands of crisp HD cut-out portraits for players and managers with automatic profile sync. 100% free.",
-    changelog: "Full Süper Lig and European squad portrait pack coming soon.",
+      "Custom 3D stadiums for the Big 4 (FB, GS, BJK, TS), 59 crowd choreographies, F1 live in-game stadium panel, competition-aware LED boards, and hot-reload Custom Stadium Mapping.",
+    changelog:
+      "Big 4 3D stadiums, 59 choreographies, F1 live panel, and Custom Stadium Mapping.",
   },
-  "fmredux.tactics-data": {
-    name: "FM27 Tactics, Training & Data Hub Pack",
+  "fmredux.pitch-weather": {
+    name: "FMRedux Real Pitch & Weather (Photorealistic Turf & Dynamic Weather)",
     summary:
-      "Pro match analysis custom views, Süper Lig & European tactic templates, training schedules, and scout filters.",
-    changelog: "Pro tactic presets and scouting views collection coming soon.",
+      "Photorealistic stadium turf, 12 mower patterns, 7 broadcast 3D LUT color grades, live player/snow footprints, dynamic rain/snow/fog, F2 live panel, Shift+F2 instant A/B compare, and F4 cinematic tour.",
+    changelog:
+      "12 mower patterns, 7 3D LUTs, live footprints, dynamic weather, F2 panel, Shift+F2 compare, and F4 cinematic tour.",
+  },
+  "fmredux.superlig-atmosfer": {
+    name: "FMRedux 3D Matchday Atmosphere Pack",
+    summary:
+      "Club-specific crowd chants, Big 4 pre-match ceremonies and National Anthem, derby whistles, goal music, F3 live audio mixer, and automatic -12 dB commentary ducking.",
+    changelog:
+      "Big 4 ceremonies, National Anthem, crowd chants, F3 live mixer, and automatic commentary ducking.",
+  },
+  "fmredux.english-commentary": {
+    name: "FM27 Live English Commentary Pack (Peter Drury + Ally McCoist)",
+    summary:
+      "3,670+ studio-grade voice clips, dual-booth banter, 1,850 player names, and live Player Spotlight commentary for stars.",
+    changelog:
+      "Peter Drury + Ally McCoist dual-booth live English commentary pack.",
+  },
+  "fmredux.club-hud": {
+    name: "FMRedux Club HUD (Transfer Budget, Real Trophies & Calendar)",
+    summary:
+      "Live transfer budget HUD on transfer and scouting screens, real HD trophy graphics in club trophy rooms, and F10 Smart/Always/Off mode toggle.",
+    changelog:
+      "v1.5.2: Transfer budget HUD, real trophy room graphics, calendar holiday shortcut, and F10 display mode cycle.",
   },
 };
 

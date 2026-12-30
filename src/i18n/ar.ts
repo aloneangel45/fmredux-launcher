@@ -376,6 +376,7 @@ export const ar: Translation = {
     versionLabel: "الإصدار",
     tabDisclaimer: "إخلاء المسؤولية (SEGA/SI)",
     tabLicense: "رخصة MIT",
+    tabTerms: "الشروط وسياسة الاسترداد",
     tabPrivacy: "الخصوصية",
     tabThirdParty: "تراخيص الطرف الثالث",
     loading: "جارٍ التحميل...",

@@ -1,5 +1,9 @@
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -10,9 +14,25 @@ const DEDUPE_WINDOW: Duration = Duration::from_secs(10);
 const MAX_DEDUPE_ENTRIES: usize = 64;
 const MAX_ACTION_CHARS: usize = 120;
 const MAX_MESSAGE_CHARS: usize = 1000;
-const MAX_STACK_CHARS: usize = 4000;
+const MAX_STACK_CHARS: usize = 3200;
+const MAX_LOG_FILE_BYTES: u64 = 1_048_576;
+const MAX_LOG_DETAIL_CHARS: usize = 800;
 #[cfg(not(test))]
 const HEARTBEAT_INTERVAL_SECS: u64 = 300;
+
+static LOG_FILE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static OS_ENV_CACHE: OnceLock<OsEnvInfo> = OnceLock::new();
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OsEnvInfo {
+    pub os: String,
+    pub arch: String,
+    pub os_version: Option<String>,
+    pub os_build: Option<String>,
+    pub apple_silicon: bool,
+    pub rosetta: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +61,10 @@ pub struct TelemetryErrorPayload {
     pub message: String,
     pub stack: String,
     pub os: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os_detail: Option<String>,
 }
 
 fn dedupe_cache() -> &'static Mutex<HashMap<String, Instant>> {
@@ -207,6 +231,7 @@ fn mask_sensitive_tokens(input: &str) -> String {
         "token=",
         "password=",
         "authorization=",
+        "ed25519:",
     ] {
         let mut rebuilt = String::with_capacity(out.len());
         let mut rest = out.as_str();
@@ -222,7 +247,26 @@ fn mask_sensitive_tokens(input: &str) -> String {
         rebuilt.push_str(rest);
         out = rebuilt;
     }
-    out
+    // Redact FMRX-XXXX-XXXX activation codes anywhere in telemetry text.
+    let bytes = out.as_bytes();
+    let mut cleaned = String::with_capacity(out.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if i + 14 <= bytes.len()
+            && bytes[i..i + 5].eq_ignore_ascii_case(b"FMRX-")
+            && bytes[i + 9] == b'-'
+            && bytes[i + 5..i + 9].iter().all(|b| b.is_ascii_alphanumeric())
+            && bytes[i + 10..i + 14].iter().all(|b| b.is_ascii_alphanumeric())
+        {
+            cleaned.push_str("FMRX-<REDACTED>");
+            i += 14;
+            continue;
+        }
+        let ch = out[i..].chars().next().unwrap();
+        cleaned.push(ch);
+        i += ch.len_utf8();
+    }
+    cleaned
 }
 
 pub fn sanitize_telemetry_text(input: &str) -> String {
@@ -259,7 +303,198 @@ pub fn normalize_os() -> &'static str {
     }
 }
 
-pub fn build_error_event(
+#[cfg(target_os = "macos")]
+fn read_cmd_stdout_trimmed(bin: &str, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new(bin).args(args).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let val = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if val.is_empty() { None } else { Some(val) }
+}
+
+pub fn current_os_env() -> &'static OsEnvInfo {
+    OS_ENV_CACHE.get_or_init(|| {
+        let os = normalize_os().to_string();
+        let arch = std::env::consts::ARCH.to_string();
+        #[cfg(target_os = "macos")]
+        {
+            let os_version = read_cmd_stdout_trimmed("sw_vers", &["-productVersion"]);
+            let os_build = read_cmd_stdout_trimmed("sw_vers", &["-buildVersion"]);
+            let hw_arm64 = read_cmd_stdout_trimmed("sysctl", &["-n", "hw.optional.arm64"])
+                .map(|v| v == "1")
+                .unwrap_or(false);
+            let rosetta = read_cmd_stdout_trimmed("sysctl", &["-n", "sysctl.proc_translated"])
+                .map(|v| v == "1")
+                .unwrap_or(false);
+            let apple_silicon = hw_arm64 || arch == "aarch64";
+            return OsEnvInfo {
+                os,
+                arch,
+                os_version,
+                os_build,
+                apple_silicon,
+                rosetta,
+            };
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            OsEnvInfo {
+                os,
+                arch,
+                os_version: None,
+                os_build: None,
+                apple_silicon: false,
+                rosetta: false,
+            }
+        }
+    })
+}
+
+pub fn os_env_summary() -> String {
+    let env = current_os_env();
+    if let Some(ref ver) = env.os_version {
+        let build_part = env
+            .os_build
+            .as_deref()
+            .map(|b| format!("build {b}, "))
+            .unwrap_or_default();
+        format!(
+            "{} {ver} ({build_part}{}, appleSilicon={}, rosetta={})",
+            env.os, env.arch, env.apple_silicon, env.rosetta
+        )
+    } else {
+        format!("{} ({})", env.os, env.arch)
+    }
+}
+
+pub fn launcher_logs_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        return Some(
+            home.join("Library")
+                .join("Application Support")
+                .join("FMReduxLauncher")
+                .join("logs"),
+        );
+    }
+    #[cfg(windows)]
+    {
+        let appdata = std::env::var_os("APPDATA").map(PathBuf::from)?;
+        return Some(appdata.join("FMReduxLauncher").join("logs"));
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        return Some(
+            home.join(".local")
+                .join("share")
+                .join("FMReduxLauncher")
+                .join("logs"),
+        );
+    }
+}
+
+pub fn append_launcher_log_to_path(log_path: &Path, level: &str, action: &str, detail: &str) {
+    let _guard = LOG_FILE_LOCK.get_or_init(|| Mutex::new(())).lock();
+    if let Some(parent) = log_path.parent() {
+        if fs::create_dir_all(parent).is_err() {
+            return;
+        }
+    }
+    if let Ok(meta) = fs::metadata(log_path) {
+        if meta.len() > MAX_LOG_FILE_BYTES {
+            let prev_path = log_path
+                .parent()
+                .map(|p| p.join("launcher.prev.log"))
+                .unwrap_or_else(|| PathBuf::from("launcher.prev.log"));
+            let _ = fs::remove_file(&prev_path);
+            let _ = fs::rename(log_path, &prev_path);
+        }
+    }
+    let clean_level = level
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .take(12)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    let lvl = if clean_level.is_empty() {
+        "INFO".to_string()
+    } else {
+        clean_level
+    };
+    let clean_action = truncate_chars(&sanitize_telemetry_text(action.trim()), 80)
+        .replace(['\r', '\n'], " ");
+    let clean_detail = truncate_chars(
+        &sanitize_telemetry_text(&detail.trim().replace(['\r', '\n'], " ")),
+        MAX_LOG_DETAIL_CHARS,
+    );
+    let line = format!(
+        "[{}] [{}] [{}] {}\n",
+        Utc::now().to_rfc3339(),
+        lvl,
+        if clean_action.is_empty() { "app" } else { &clean_action },
+        clean_detail
+    );
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log_path) {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
+pub fn append_launcher_log(level: &str, action: &str, detail: &str) {
+    #[cfg(test)]
+    {
+        let _ = (level, action, detail);
+        return;
+    }
+    #[cfg(not(test))]
+    {
+        if let Some(dir) = launcher_logs_dir() {
+            append_launcher_log_to_path(&dir.join("launcher.log"), level, action, detail);
+        }
+    }
+}
+
+pub fn read_launcher_log_tail_from_path(log_path: &Path, max_lines: usize) -> Vec<String> {
+    if max_lines == 0 {
+        return Vec::new();
+    }
+    let Ok(mut file) = fs::File::open(log_path) else {
+        return Vec::new();
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let max_bytes: u64 = 128 * 1024;
+    if len > max_bytes {
+        let _ = file.seek(SeekFrom::Start(len - max_bytes));
+    }
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_err() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| truncate_chars(&sanitize_telemetry_text(l), 320))
+        .collect();
+    if lines.len() > max_lines {
+        let start = lines.len() - max_lines;
+        lines = lines.split_off(start);
+    }
+    lines
+}
+
+pub fn read_launcher_log_tail(max_lines: usize) -> Vec<String> {
+    let Some(dir) = launcher_logs_dir() else {
+        return Vec::new();
+    };
+    read_launcher_log_tail_from_path(&dir.join("launcher.log"), max_lines)
+}
+
+fn build_issue_event(
+    event_type: &str,
     source: &str,
     action: &str,
     message: &str,
@@ -275,10 +510,11 @@ pub fn build_error_event(
     let safe_stack = stack
         .map(|st| truncate_chars(&sanitize_telemetry_text(st.trim()), MAX_STACK_CHARS))
         .unwrap_or_default();
+    let env = current_os_env();
 
     TelemetryEvent {
         app_version: APP_VERSION.to_string(),
-        event_type: "error".to_string(),
+        event_type: event_type.to_string(),
         payload: TelemetryErrorPayload {
             source: safe_source.to_string(),
             action: if safe_action.is_empty() {
@@ -292,14 +528,35 @@ pub fn build_error_event(
                 safe_message
             },
             stack: safe_stack,
-            os: normalize_os().to_string(),
+            os: env.os.clone(),
+            arch: Some(env.arch.clone()),
+            os_detail: Some(os_env_summary()),
         },
     }
 }
 
+pub fn build_error_event(
+    source: &str,
+    action: &str,
+    message: &str,
+    stack: Option<&str>,
+) -> TelemetryEvent {
+    build_issue_event("error", source, action, message, stack)
+}
+
+pub fn build_crash_event(
+    source: &str,
+    action: &str,
+    message: &str,
+    stack: Option<&str>,
+) -> TelemetryEvent {
+    build_issue_event("crash", source, action, message, stack)
+}
+
 fn should_send_deduped(event: &TelemetryEvent) -> bool {
     let key = format!(
-        "{}|{}|{}",
+        "{}|{}|{}|{}",
+        event.event_type,
         event.payload.source,
         event.payload.action,
         truncate_chars(&event.payload.message, 160)
@@ -380,12 +637,20 @@ pub fn report_rust_error(action: &str, message: &str, stack: Option<&str>) {
     if is_expected_user_validation(message) {
         return;
     }
+    append_launcher_log("ERROR", action, message);
     let event = build_error_event("rust", action, message, stack);
     dispatch_error_event(event);
 }
 
 pub fn report_frontend_error(action: &str, message: &str, stack: Option<&str>) {
+    append_launcher_log("ERROR", action, message);
     let event = build_error_event("frontend", action, message, stack);
+    dispatch_error_event(event);
+}
+
+pub fn report_crash_event(source: &str, action: &str, message: &str, stack: Option<&str>) {
+    append_launcher_log("CRASH", action, message);
+    let event = build_crash_event(source, action, message, stack);
     dispatch_error_event(event);
 }
 
@@ -447,10 +712,29 @@ pub fn build_usage_event(
             serde_json::Value::String(clean_install_id),
         );
     }
+    let env = current_os_env();
     obj.insert(
         "os".to_string(),
-        serde_json::Value::String(normalize_os().to_string()),
+        serde_json::Value::String(env.os.clone()),
     );
+    obj.insert(
+        "arch".to_string(),
+        serde_json::Value::String(env.arch.clone()),
+    );
+    if let Some(ref ver) = env.os_version {
+        obj.insert(
+            "osVersion".to_string(),
+            serde_json::Value::String(ver.clone()),
+        );
+        obj.insert(
+            "appleSilicon".to_string(),
+            serde_json::Value::Bool(env.apple_silicon),
+        );
+        obj.insert(
+            "rosetta".to_string(),
+            serde_json::Value::Bool(env.rosetta),
+        );
+    }
 
     TelemetryUsageEvent {
         app_version: APP_VERSION.to_string(),
@@ -549,7 +833,7 @@ mod tests {
 
     #[test]
     fn masks_windows_and_unix_user_paths_emails_and_tokens() {
-        let raw = "ZIP açılamadı: C:\\Users\\John Smith\\AppData\\Local\\Temp\\mod.zip ve D:/Users/Jane Doe/FM27 için kullanıcı test.user@example.com Bearer eyJhbGciOiJIUzI1NiJ9.abc fmredux_session=secret123 /home/alice/mods";
+        let raw = "ZIP açılamadı: C:\\Users\\John Smith\\AppData\\Local\\Temp\\mod.zip ve D:/Users/Jane Doe/FM27 için kullanıcı test.user@example.com Bearer eyJhbGciOiJIUzI1NiJ9.abc fmredux_session=secret123 /home/alice/mods kod FMRX-AB12-CD34 sig ed25519:dGVzdHNpZ25hdHVyZQ==";
         let clean = sanitize_telemetry_text(raw);
         assert!(!clean.contains("John Smith"), "got: {clean}");
         assert!(!clean.contains("Jane Doe"), "got: {clean}");
@@ -557,9 +841,13 @@ mod tests {
         assert!(!clean.contains("eyJhbGciOiJIUzI1NiJ9"), "got: {clean}");
         assert!(!clean.contains("secret123"), "got: {clean}");
         assert!(!clean.contains("alice"), "got: {clean}");
+        assert!(!clean.contains("AB12-CD34"), "got: {clean}");
+        assert!(!clean.contains("dGVzdHNpZ25hdHVyZQ"), "got: {clean}");
         assert!(clean.contains("<USER_DIR>"), "got: {clean}");
         assert!(clean.contains("<EMAIL>"), "got: {clean}");
         assert!(clean.contains("<REDACTED>"), "got: {clean}");
+        assert!(clean.contains("FMRX-<REDACTED>"), "got: {clean}");
+        assert!(clean.contains("ed25519:<REDACTED>"), "got: {clean}");
     }
 
     #[test]
@@ -632,5 +920,71 @@ mod tests {
             TELEMETRY_URL
         );
         assert_eq!(resolve_telemetry_url(""), TELEMETRY_URL);
+    }
+
+    #[test]
+    fn builds_crash_event_masked_and_under_server_size_limit() {
+        let huge_stack = format!(
+            "EXC_BAD_ACCESS /Users/alice/FM27 email=bob@example.com code=FMRX-ABCD-1234 token=secret999\n{}",
+            "frame_line_0x1234567890abcdef\n".repeat(700)
+        );
+        let ev = build_crash_event(
+            "rust",
+            "macos.ips_crash",
+            "Football Manager 27 crashed for alice@example.com with FMRX-ZZ99-AA11",
+            Some(&huge_stack),
+        );
+        let json_str = serde_json::to_string(&ev).unwrap();
+        assert!(
+            json_str.len() < 6500,
+            "telemetry payload too large: {} bytes",
+            json_str.len()
+        );
+        let val: serde_json::Value = serde_json::from_str(&json_str).unwrap();
+        assert_eq!(val["eventType"], "crash");
+        assert_eq!(val["payload"]["os"], normalize_os());
+        assert!(val["payload"]["arch"].as_str().is_some());
+        assert!(val["payload"]["osDetail"].as_str().unwrap().contains(normalize_os()));
+        let msg = val["payload"]["message"].as_str().unwrap();
+        assert!(!msg.contains("alice@example.com"));
+        assert!(!msg.contains("ZZ99-AA11"));
+        assert!(msg.contains("<EMAIL>"));
+        assert!(msg.contains("FMRX-<REDACTED>"));
+        let st = val["payload"]["stack"].as_str().unwrap();
+        assert!(!st.contains("/Users/alice"));
+        assert!(!st.contains("bob@example.com"));
+        assert!(!st.contains("ABCD-1234"));
+        assert!(!st.contains("secret999"));
+        assert!(st.contains("<USER_DIR>"));
+    }
+
+    #[test]
+    fn appends_masked_local_log_and_rotates_past_1mb() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log_path = tmp.path().join("launcher.log");
+        let prev_path = tmp.path().join("launcher.prev.log");
+
+        // Pre-fill just over 1 MB so next append triggers rotation.
+        fs::write(&log_path, vec![b'A'; (MAX_LOG_FILE_BYTES + 16) as usize]).unwrap();
+        append_launcher_log_to_path(
+            &log_path,
+            "info",
+            "redeem",
+            "Activated FMRX-1234-5678 for /Users/murat/Desktop user=murat@example.com",
+        );
+
+        assert!(prev_path.is_file(), "expected rotated launcher.prev.log");
+        assert!(fs::metadata(&prev_path).unwrap().len() > MAX_LOG_FILE_BYTES);
+
+        let lines = read_launcher_log_tail_from_path(&log_path, 10);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("[INFO]"));
+        assert!(lines[0].contains("[redeem]"));
+        assert!(!lines[0].contains("1234-5678"));
+        assert!(!lines[0].contains("murat@example.com"));
+        assert!(!lines[0].contains("/Users/murat"));
+        assert!(lines[0].contains("FMRX-<REDACTED>"));
+        assert!(lines[0].contains("<EMAIL>"));
+        assert!(lines[0].contains("<USER_DIR>"));
     }
 }

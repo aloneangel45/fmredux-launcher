@@ -732,6 +732,29 @@ pub async fn resolve_latest_bepinex_be_url(client: &reqwest::Client) -> Result<S
     )
 }
 
+struct BepProgressFinishGuard<'a> {
+    app: Option<&'a AppHandle>,
+}
+
+impl Drop for BepProgressFinishGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(a) = self.app {
+            let _ = a.emit(
+                "download-progress",
+                DownloadProgressEvent {
+                    mod_id: "bepinex.core".into(),
+                    downloaded: 0,
+                    total: 0,
+                    percent: 100.0,
+                    speed_mbps: 0.0,
+                    stage: "done".into(),
+                    speed_limited: false,
+                },
+            );
+        }
+    }
+}
+
 pub async fn install_bepinex_online(
     app: Option<&AppHandle>,
     game_dir: &Path,
@@ -746,6 +769,7 @@ pub async fn install_bepinex_online(
         return Err("Oyun klasörü bulunamadı. Önce Ayarlar'dan FM27 klasörünü seçin.".into());
     }
     let _in_flight = acquire_in_flight_guard()?;
+    let _progress_guard = BepProgressFinishGuard { app };
 
     let client = crate::security::build_resilient_http_client(25, Some(45), None)?;
 
@@ -920,6 +944,21 @@ pub async fn install_bepinex_online(
                 continue;
             }
             return Err(last_err);
+        }
+
+        if let Some(a) = app {
+            let _ = a.emit(
+                "download-progress",
+                DownloadProgressEvent {
+                    mod_id: "bepinex.core".into(),
+                    downloaded: 0,
+                    total: 0,
+                    percent: 100.0,
+                    speed_mbps: 0.0,
+                    stage: "installing".into(),
+                    speed_limited: false,
+                },
+            );
         }
 
         let gdir = game_dir.to_path_buf();

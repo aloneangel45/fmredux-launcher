@@ -1,38 +1,47 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Bug, Download, FolderPlus, Plus, ShieldCheck } from "lucide-react";
+import { Bug, Download, FolderPlus, Image, Plus, ShieldCheck } from "lucide-react";
 import { APP_VERSION } from "../lib/tauri";
-import type { DownloadProgress, NavTab, UpdateReport } from "../types";
+import type { DownloadProgress, LanguageCode, NavTab, UpdateReport } from "../types";
 import type { Translation } from "../i18n/tr";
 
 interface SteamFooterBarProps {
   t: Translation;
+  lang?: LanguageCode;
   fmRunning: boolean;
   pendingCount: number;
   queuedCount?: number;
   progress: DownloadProgress | null;
   updates: UpdateReport | null;
   activeTab: NavTab;
+  activeGameLabel?: string;
   onSelectTab: (tab: NavTab) => void;
   onAddLocalZip: () => void;
   onAddLocalFolder: () => void;
+  onInstallGraphicsZip?: (kind: "kits" | "faces" | "logos") => void;
+  onOpenDiagnostics?: () => void;
   onOpenBugReport: () => void;
   onOpenAbout: () => void;
 }
 
 export const SteamFooterBar: React.FC<SteamFooterBarProps> = ({
   t,
+  lang,
   fmRunning,
   pendingCount,
   queuedCount = 0,
   progress,
   updates,
   activeTab,
+  activeGameLabel,
   onSelectTab,
   onAddLocalZip,
   onAddLocalFolder,
+  onInstallGraphicsZip,
+  onOpenDiagnostics,
   onOpenBugReport,
   onOpenAbout,
 }) => {
+  const isTr = (lang ?? "tr") === "tr";
   const [addOpen, setAddOpen] = useState(false);
   const popRef = useRef<HTMLDivElement>(null);
 
@@ -89,6 +98,31 @@ export const SteamFooterBar: React.FC<SteamFooterBarProps> = ({
             >
               <Download className="w-3.5 h-3.5" /> {t.nav.store}
             </button>
+            {onInstallGraphicsZip && (
+              <>
+                <div className="my-1.5 border-t border-white/[0.06]" />
+                <div className="px-3 py-1 font-label text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  {t.settings.gfxTitle}
+                </div>
+                {(["faces", "logos", "kits"] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    onClick={() => {
+                      setAddOpen(false);
+                      onInstallGraphicsZip(kind);
+                    }}
+                    className="w-full px-3 py-1.5 rounded-xl text-left text-xs hover:bg-[var(--accent)] hover:text-white flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <Image className="w-3.5 h-3.5" />
+                    {kind === "faces"
+                      ? t.settings.gfxFaces
+                      : kind === "logos"
+                        ? t.settings.gfxLogos
+                        : t.settings.gfxKits}
+                  </button>
+                ))}
+              </>
+            )}
           </div>
         )}
       </div>
@@ -134,17 +168,25 @@ export const SteamFooterBar: React.FC<SteamFooterBarProps> = ({
               }
             >
               {progress.stage === "installing"
-                ? `Kuruluyor %${progress.percent.toFixed(0)}`
+                ? isTr
+                  ? `Kuruluyor %${progress.percent.toFixed(0)}`
+                  : `Installing ${progress.percent.toFixed(0)}%`
                 : progress.stage === "verifying"
-                ? "Doğrulanıyor..."
-                : `${progress.percent.toFixed(0)}% (${progress.speedMbps.toFixed(1)} MB/s)`}
+                  ? isTr
+                    ? "Doğrulanıyor..."
+                    : "Verifying..."
+                  : `${progress.percent.toFixed(0)}% (${progress.speedMbps.toFixed(1)} MB/s)`}
             </span>
             {queuedCount > 0 && (
-              <span className="text-amber-300 font-semibold">+{queuedCount} sırada</span>
+              <span className="text-amber-300 font-semibold">
+                {isTr ? `+${queuedCount} sırada` : `+${queuedCount} queued`}
+              </span>
             )}
           </span>
         ) : queuedCount > 0 ? (
-          <span className="text-amber-300 font-semibold">{queuedCount} mod sırada</span>
+          <span className="text-amber-300 font-semibold">
+            {isTr ? `${queuedCount} mod sırada` : `${queuedCount} queued`}
+          </span>
         ) : pendingCount > 0 ? (
           <span className="text-amber-300 font-semibold">{t.footer.queuedShort(pendingCount)}</span>
         ) : updateTotal > 0 ? (
@@ -156,14 +198,18 @@ export const SteamFooterBar: React.FC<SteamFooterBarProps> = ({
 
       {/* Right: Link Engine + Bug Report + Version + Licenses */}
       <div className="flex items-center gap-2 text-[var(--text-muted)]">
-        <span className="hidden sm:flex items-center gap-1">
+        <button
+          onClick={() => onOpenDiagnostics?.()}
+          title={t.menu.healthDoctor}
+          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-white/[0.06] hover:text-white transition cursor-pointer"
+        >
           <span
             className={`w-1.5 h-1.5 rounded-full ${
               fmRunning ? "bg-amber-400" : "bg-emerald-400"
             }`}
           />
-          {fmRunning ? t.running : "FM27"}
-        </span>
+          {fmRunning ? t.running : (activeGameLabel ?? "FM27")}
+        </button>
         <button
           onClick={onOpenBugReport}
           className="px-2.5 py-1 rounded-full hover:bg-white/[0.06] text-[var(--text-secondary)] hover:text-white flex items-center gap-1 transition cursor-pointer"

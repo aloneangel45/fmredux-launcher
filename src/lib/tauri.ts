@@ -13,11 +13,14 @@ import type {
   CfgDocument,
   CreatorApplicationInput,
   CreatorApplicationResult,
+  CustomOrderItem,
+  CustomStadiumMappings,
   DeltaPatchStep,
   DiagnosticReport,
   DownloadProgress,
   ExternalModItem,
   ExternalModKind,
+  ExternalStadiumPriority,
   ExtrasStatus,
   InstalledMod,
   LauncherSettings,
@@ -25,12 +28,16 @@ import type {
   LocalModInspection,
   ManagerPhotoState,
   NewsItem,
+  ProtectedDownloadInfo,
+  RedeemCodeResult,
+  StadiumMappingsResponse,
   SupportBundleResult,
   SaveBackupResult,
   UpdateReport,
+  UserEntitlements,
 } from "../types";
 
-export const APP_VERSION = "0.1.7";
+export const APP_VERSION = "0.1.14";
 
 export function isTauriEnv(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -145,7 +152,7 @@ function previewBootstrap(): BootstrapResponse {
                 containsLicensedAssets: false,
                 executesCode: true,
                 supportUrl: "https://fmredux.com/destek",
-                homepageUrl: "https://fmredux.com/modlar/turkce-spiker-fm27",
+                homepageUrl: "https://fmredux.com/modlar/turkce-spiker",
                 changelog:
                   "v4.6.0: Deplasman golü ayrımı, 38 kaleci tek-klip kurtarış, şut/penaltı duygu-uyumlu zincir, 2 ayaklı rövanş toplam skor, Haftanın Maçı intro.",
                 files: [
@@ -305,6 +312,138 @@ export const api = {
           ],
           audioDemos: [],
           changelog: "v5.0.0: Süper Lig ve Avrupa maçları için 18 canlı TV yayın kartı ve Lite/Standart/Ultra performans profilleri.",
+        },
+        {
+          id: "fmredux.superlig-stadyum-3d",
+          slug: "superlig-stadyum-3d",
+          name: "FMRedux Süper Lig 3D Stadyumlar",
+          summary: "Kadıköy, RAMS Park, Tüpraş ve Papara Park 3D modelleri, koreografi ve F1 paneli.",
+          author: "FMRedux",
+          version: "5.3.0-beta.2",
+          category: "plugin",
+          gameTarget: "FM27",
+          executesCode: true,
+          trust: "verified",
+          sizeBytes: 90585574,
+          channel: "early_access",
+          minTier: "pro",
+          status: "available",
+          heroUrl: "/media/showcase/stadium_01_kadikoy.jpg",
+          iconUrl: "/art/superlig_stadyum_3d_icon.jpg",
+          screenshots: [],
+          audioDemos: [],
+        },
+        {
+          id: "fmredux.superlig-atmosfer",
+          slug: "superlig-atmosfer",
+          name: "FMRedux Süper Lig Maç Günü Atmosfer",
+          summary: "Tribün meşaleleri, seremoniler ve kulübe özel çıkış müzikleri.",
+          author: "FMRedux",
+          version: "1.0.0-beta.1",
+          category: "plugin",
+          gameTarget: "FM27",
+          executesCode: true,
+          trust: "verified",
+          sizeBytes: 36385587,
+          channel: "early_access",
+          minTier: "pro",
+          status: "available",
+          heroUrl: "/media/showcase/atmosfer_01_fb_mesale.jpg",
+          iconUrl: "/art/superlig_atmosfer_icon.jpg",
+          screenshots: [],
+          audioDemos: [],
+        },
+        {
+          id: "fmredux.english-commentary",
+          slug: "english-commentary",
+          name: "FM27 Live English Commentary (Peter Drury + Ally McCoist)",
+          summary: "3.670+ mastered İngilizce ses klibiyle çift kabin canlı maç yayını.",
+          author: "FMRedux",
+          version: "1.0.0-beta.1",
+          category: "plugin",
+          gameTarget: "FM27",
+          executesCode: true,
+          trust: "verified",
+          sizeBytes: 150051225,
+          channel: "early_access",
+          minTier: "pro",
+          status: "available",
+          heroUrl: "/media/showcase/spiker_01_gs_live_match.jpg",
+          iconUrl: "/art/english_commentary_icon.jpg",
+          screenshots: [],
+          audioDemos: [],
+        },
+        {
+          id: "fmredux.fm24-skin",
+          slug: "fm24-skin",
+          name: "FMRedux FM24 Klasik Tema Paketi",
+          summary: "FM27 için hızlı ve sade FM24 klasik arayüz düzeni.",
+          author: "FMRedux",
+          version: "27.2.5",
+          category: "skin",
+          gameTarget: "FM27",
+          executesCode: false,
+          trust: "verified",
+          sizeBytes: 54211379,
+          status: "available",
+          heroUrl: "/media/showcase/skin_01_home.jpg",
+          iconUrl: "/art/fm24_skin_icon.jpg",
+          screenshots: [],
+          audioDemos: [],
+        },
+        {
+          id: "fmredux.pitch-weather",
+          slug: "pitch-weather",
+          name: "FMRedux Real Pitch & Weather",
+          summary: "12 dinamik zemin ve hava durumu preset'i: zümrüt çim, çamur, yağmur ve kar.",
+          author: "FMRedux",
+          version: "1.0.0",
+          category: "plugin",
+          gameTarget: "FM27",
+          executesCode: true,
+          trust: "verified",
+          sizeBytes: 8808038,
+          status: "available",
+          heroUrl: "/media/showcase/pitch_01_emerald.jpg",
+          iconUrl: "/art/cim_saha_icon.jpg",
+          screenshots: [],
+          audioDemos: [],
+        },
+        {
+          id: "fmredux.modular-scoreboard",
+          slug: "moduler-superlig-skorbord",
+          name: "FMRedux Modüler Süper Lig Skorbord",
+          summary: "V0–V10 arası özelleştirilebilir canlı Süper Lig skorbord eklentisi.",
+          author: "FMRedux",
+          version: "1.0.0-beta.1",
+          category: "ui",
+          gameTarget: "FM27",
+          executesCode: true,
+          trust: "verified",
+          sizeBytes: 12400000,
+          status: "available",
+          heroUrl: "/media/showcase/broadcast_03_live_hud.jpg",
+          iconUrl: "/art/broadcast_ui_icon.jpg",
+          screenshots: [],
+          audioDemos: [],
+        },
+        {
+          id: "fmredux.manager-portrait",
+          slug: "manager-portrait",
+          name: "FMRedux Manager Portrait",
+          summary: "Kendi fotoğrafını tek tıkla TV kartlarına ve oyun içi profile eşitle.",
+          author: "FMRedux",
+          version: "1.0.0",
+          category: "plugin",
+          gameTarget: "FM27",
+          executesCode: true,
+          trust: "verified",
+          sizeBytes: 10956,
+          status: "available",
+          heroUrl: "/media/showcase/manager_01_launcher.jpg",
+          iconUrl: "/art/manager_portrait_icon.jpg",
+          screenshots: [],
+          audioDemos: [],
         },
         {
           id: "fmredux.real-name-fix",
@@ -818,6 +957,10 @@ export const api = {
     }
     return invoke<BootstrapResponse>("save_settings_cmd", { settings });
   },
+  async fetchShowcase(): Promise<import("../types").ShowcaseManifest | null> {
+    if (!isTauriEnv()) return null;
+    return invoke<import("../types").ShowcaseManifest | null>("fetch_showcase_cmd");
+  },
   async fetchNews(): Promise<NewsItem[]> {
     if (!isTauriEnv()) {
       return [
@@ -938,9 +1081,16 @@ export const api = {
     }
     return invoke<SupportBundleResult>("export_support_log_bundle_cmd");
   },
+  async uploadDiagnosticsTelemetry(): Promise<string> {
+    if (!isTauriEnv()) {
+      return "Önizleme modu: tanılama paketi gönderimi simüle edildi.";
+    }
+    return invoke<string>("upload_diagnostics_telemetry_cmd");
+  },
   async getLegalDocs(): Promise<LegalDocsBundle> {
     if (!isTauriEnv()) {
       return {
+        terms: "FMRedux Üyelik, Erken Erişim (28 gün), 1 PC Cihaz Kilidi (.fmredux.lic) ve Dijital İade Sözleşmesi.",
         license: "MIT License — Copyright (c) 2026 FMRedux",
         disclaimer: "FMRedux Launcher, Sports Interactive Ltd. veya SEGA Europe Ltd. ile bağlantılı değildir.",
         privacy: "Tüm mod ve profil verileri yerel olarak FMReduxLibrary içinde tutulur. Telemetri varsayılan kapalıdır.",
@@ -1029,6 +1179,35 @@ export const api = {
     }
     return invoke<CreatorApplicationResult>("submit_creator_application_cmd", { input });
   },
+  async getMyCustomOrders(): Promise<CustomOrderItem[]> {
+    if (!isTauriEnv()) return [];
+    return invoke<CustomOrderItem[]>("get_my_custom_orders_cmd");
+  },
+  async installCustomOrder(
+    orderRef: string,
+    modId: string,
+    downloadEndpoint: string,
+    licenseEndpoint?: string | null,
+    expectedSha256?: string | null
+  ): Promise<{ installed: InstalledMod; boot: BootstrapResponse }> {
+    if (!isTauriEnv()) {
+      return {
+        installed: previewBootstrap().state.installedMods[0],
+        boot: previewBootstrap(),
+      };
+    }
+    const [installed, , boot] = await invoke<[InstalledMod, unknown, BootstrapResponse]>(
+      "install_custom_order_cmd",
+      {
+        orderRef,
+        modId,
+        downloadEndpoint,
+        licenseEndpoint: licenseEndpoint ?? null,
+        expectedSha256: expectedSha256 ?? null,
+      }
+    );
+    return { installed, boot };
+  },
   async submitBugReport(input: BugReportInput): Promise<CreatorApplicationResult> {
     if (!isTauriEnv()) {
       return {
@@ -1102,6 +1281,130 @@ export const api = {
   },
   async removeManagerPhoto(): Promise<ManagerPhotoState> {
     return invoke<ManagerPhotoState>("remove_manager_photo_cmd");
+  },
+  async getStadiumMappings(): Promise<StadiumMappingsResponse> {
+    if (!isTauriEnv()) {
+      return {
+        mappings: {
+          version: 1,
+          clubMappings: {},
+          stadiumMappings: {},
+          disabledClubs: [],
+          disabledStadiums: [],
+        },
+        fileExists: false,
+        filePath: "BepInEx\\plugins\\FMReduxStadiums\\custom_mappings.json",
+        corruptError: null,
+        externalStadiumPriority: "FMReduxFirst",
+        cfgExists: true,
+        pluginInstalled: true,
+        gameDirConfigured: true,
+      };
+    }
+    return invoke<StadiumMappingsResponse>("get_stadium_mappings");
+  },
+  async saveStadiumMappings(mappings: CustomStadiumMappings): Promise<StadiumMappingsResponse> {
+    if (!isTauriEnv()) {
+      return {
+        mappings,
+        fileExists: true,
+        filePath: "BepInEx\\plugins\\FMReduxStadiums\\custom_mappings.json",
+        corruptError: null,
+        externalStadiumPriority: "FMReduxFirst",
+        cfgExists: true,
+        pluginInstalled: true,
+        gameDirConfigured: true,
+      };
+    }
+    return invoke<StadiumMappingsResponse>("save_stadium_mappings", { mappings });
+  },
+  async resetStadiumMappings(): Promise<StadiumMappingsResponse> {
+    if (!isTauriEnv()) {
+      return {
+        mappings: {
+          version: 1,
+          clubMappings: {},
+          stadiumMappings: {},
+          disabledClubs: [],
+          disabledStadiums: [],
+        },
+        fileExists: true,
+        filePath: "BepInEx\\plugins\\FMReduxStadiums\\custom_mappings.json",
+        corruptError: null,
+        externalStadiumPriority: "FMReduxFirst",
+        cfgExists: true,
+        pluginInstalled: true,
+        gameDirConfigured: true,
+      };
+    }
+    return invoke<StadiumMappingsResponse>("reset_stadium_mappings");
+  },
+  async setExternalStadiumPriority(
+    priority: ExternalStadiumPriority
+  ): Promise<StadiumMappingsResponse> {
+    if (!isTauriEnv()) {
+      return {
+        mappings: {
+          version: 1,
+          clubMappings: {},
+          stadiumMappings: {},
+          disabledClubs: [],
+          disabledStadiums: [],
+        },
+        fileExists: false,
+        filePath: "BepInEx\\plugins\\FMReduxStadiums\\custom_mappings.json",
+        corruptError: null,
+        externalStadiumPriority: priority,
+        cfgExists: true,
+        pluginInstalled: true,
+        gameDirConfigured: true,
+      };
+    }
+    return invoke<StadiumMappingsResponse>("set_external_stadium_priority", { priority });
+  },
+  async detectUserCountry(): Promise<string> {
+    if (!isTauriEnv()) return "";
+    try {
+      return await invoke<string>("detect_user_country_cmd");
+    } catch {
+      return "";
+    }
+  },
+  async getEntitlements(): Promise<UserEntitlements> {
+    if (!isTauriEnv()) {
+      return {
+        planTier: "free",
+        planExpiresAt: null,
+        planSource: null,
+        vipFreeVoiceUsed: false,
+        vipSlotsUsed: 0,
+        vipSlotsMax: 20,
+        authorizedChannels: ["stable"],
+      };
+    }
+    return invoke<UserEntitlements>("get_entitlements_cmd");
+  },
+  async redeemProCode(code: string): Promise<RedeemCodeResult> {
+    if (!isTauriEnv()) {
+      return {
+        ok: true,
+        tier: "pro",
+        planExpiresAt: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
+        durationDays: 30,
+        message: "Önizleme modu: Kod aktive edildi.",
+      };
+    }
+    return invoke<RedeemCodeResult>("redeem_pro_code_cmd", { code });
+  },
+  async resolveModDownloadUrl(slug: string, version?: string): Promise<ProtectedDownloadInfo> {
+    return invoke<ProtectedDownloadInfo>("resolve_mod_download_url_cmd", {
+      slug,
+      version: version ?? null,
+    });
+  },
+  async fetchAndWriteModLicense(modId: string, slug: string): Promise<boolean> {
+    if (!isTauriEnv()) return false;
+    return invoke<boolean>("fetch_and_write_mod_license_cmd", { modId, slug });
   },
   async openExternal(url: string): Promise<void> {
     const trimmed = url.trim();

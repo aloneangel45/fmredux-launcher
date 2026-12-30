@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { AlertTriangle, CheckCircle2, FolderPlus, FolderSearch, Rocket, ShieldCheck } from "lucide-react";
 import { getMacOsGuide, isMacOS } from "../lib/platform";
+import { normalizeLanguage } from "../i18n";
 import type { BootstrapResponse, CatalogItem } from "../types";
 import type { Translation } from "../i18n/tr";
 
@@ -36,7 +37,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
     (ft) => ft.id !== "fm27" && ft.detected
   );
   const otherFmLabelList = detectedOtherFms.map((ft) => ft.label).join("/");
-  const isTr = boot.state.settings.language === "tr";
+  const isTr = normalizeLanguage(boot.state.settings.language) === "tr";
   const macMode = isMacOS();
   const macGuide = getMacOsGuide(boot.state.settings.language);
   const [macCopied, setMacCopied] = useState(false);

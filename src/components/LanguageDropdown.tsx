@@ -43,11 +43,11 @@ export const LanguageDropdown: React.FC<LanguageDropdownProps> = ({
         type="button"
         onClick={() => setOpen((o) => !o)}
         title={title ?? current.nativeName}
-        className="px-2.5 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] text-[10px] font-label font-extrabold uppercase tracking-wider text-[var(--text-secondary)] hover:text-white flex items-center gap-1.5 transition cursor-pointer"
+        className="px-2.5 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] text-[10px] font-label font-extrabold uppercase tracking-wider text-[var(--text-secondary)] hover:text-white flex items-center gap-1 transition cursor-pointer"
       >
-        <Globe className="w-3 h-3 text-[var(--accent)]" />
+        <Globe className="w-3 h-3 opacity-60 text-current" />
         <span>{current.shortCode}</span>
-        <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
+        <ChevronDown className={`w-3 h-3 opacity-60 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (

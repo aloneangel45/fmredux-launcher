@@ -61,6 +61,12 @@ pub struct ModUpdateInfo {
     pub full_size_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delta_patches: Vec<DeltaPatchStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(default)]
+    pub requires_protected_download: bool,
     #[serde(default)]
     pub is_delta: bool,
 }
@@ -221,7 +227,7 @@ pub fn parse_launcher_update_json(
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
         })?;
-    let safe_url = validate_https_url(raw_url, false).ok()?;
+    let safe_url = crate::security::validate_trusted_self_update_url(raw_url).ok()?;
 
     let sha_valid = l
         .get("sha256")
@@ -287,6 +293,9 @@ pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
                             size_bytes: None,
                             full_size_bytes: None,
                             delta_patches: vec![],
+                            slug: None,
+                            channel: None,
+                            requires_protected_download: false,
                             is_delta: false,
                         });
                     }
@@ -296,7 +305,7 @@ pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
     }
 
     // 2. Query remote manifest API (4s timeout, offline-safe)
-    if let Ok(safe_base) = validate_https_url(&state.settings.api_base_url, true) {
+    if let Ok(safe_base) = crate::security::validate_trusted_api_base_url(&state.settings.api_base_url) {
         if let Ok(client) = crate::security::build_resilient_http_client(6, None, Some(8)) {
             let (cookie_opt, is_tester) = crate::auth::stored_session_cookie_and_tester();
             let want_beta = is_tester && state.settings.beta_channel_enabled;
@@ -332,7 +341,9 @@ pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
                                                 if let Some(exe_url) = m_json
                                                     .get("downloadUrl")
                                                     .and_then(|v| v.as_str())
-                                                    .and_then(|u| validate_https_url(u, false).ok())
+                                                    .and_then(|u| {
+                                                        crate::security::validate_trusted_self_update_url(u).ok()
+                                                    })
                                                 {
                                                     dl_url = exe_url;
                                                 }
@@ -408,6 +419,19 @@ pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
                                     .get("downloadUrl")
                                     .and_then(|v| v.as_str())
                                     .and_then(|u| validate_https_url(u, false).ok());
+                                let rel_channel = latest_rel
+                                    .get("channel")
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s.trim().to_ascii_lowercase());
+                                let rel_min_tier = latest_rel
+                                    .get("minTier")
+                                    .or_else(|| rm.get("minTier"))
+                                    .and_then(|v| v.as_str());
+                                let rel_protected = rel_channel.as_deref() == Some("early_access")
+                                    || rel_min_tier.is_some_and(|t| crate::auth::normalize_plan_tier(t) != "free")
+                                    || dl_valid
+                                        .as_deref()
+                                        .is_some_and(crate::security::is_trusted_fmredux_mod_download_api_url);
                                 if let Some(inst) = state
                                     .installed_mods
                                     .iter()
@@ -416,28 +440,33 @@ pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
                                     if compare_semver(latest_ver, &inst.active_version) == Ordering::Greater
                                         && !mod_updates.iter().any(|u| u.mod_id == inst.id)
                                     {
-                                        mod_updates.push(ModUpdateInfo {
-                                            mod_id: inst.id.clone(),
-                                            name: inst.name.clone(),
-                                            installed_version: inst.active_version.clone(),
-                                            latest_version: latest_ver.to_string(),
-                                            download_url: dl_valid,
-                                            local_source_dir: None,
-                                            sha256: latest_rel
-                                                .get("sha256")
-                                                .and_then(|v| v.as_str())
-                                                .map(|s| s.to_string()),
-                                            size_bytes: latest_rel
-                                                .get("fileSizeBytes")
-                                                .or_else(|| latest_rel.get("sizeBytes"))
-                                                .and_then(|v| v.as_u64()),
-                                            full_size_bytes: latest_rel
-                                                .get("fileSizeBytes")
-                                                .or_else(|| latest_rel.get("sizeBytes"))
-                                                .and_then(|v| v.as_u64()),
-                                            delta_patches: vec![],
-                                            is_delta: false,
-                                        });
+                                        if dl_valid.is_some() || rel_protected {
+                                            mod_updates.push(ModUpdateInfo {
+                                                mod_id: inst.id.clone(),
+                                                name: inst.name.clone(),
+                                                installed_version: inst.active_version.clone(),
+                                                latest_version: latest_ver.to_string(),
+                                                download_url: dl_valid,
+                                                local_source_dir: None,
+                                                sha256: latest_rel
+                                                    .get("sha256")
+                                                    .and_then(|v| v.as_str())
+                                                    .map(|s| s.to_string()),
+                                                size_bytes: latest_rel
+                                                    .get("fileSizeBytes")
+                                                    .or_else(|| latest_rel.get("sizeBytes"))
+                                                    .and_then(|v| v.as_u64()),
+                                                full_size_bytes: latest_rel
+                                                    .get("fileSizeBytes")
+                                                    .or_else(|| latest_rel.get("sizeBytes"))
+                                                    .and_then(|v| v.as_u64()),
+                                                delta_patches: vec![],
+                                                slug: Some(slug.to_string()),
+                                                channel: rel_channel,
+                                                requires_protected_download: rel_protected,
+                                                is_delta: false,
+                                            });
+                                        }
                                     }
                                 }
                             }
@@ -492,6 +521,8 @@ pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
             }
             if launcher.has_update {
                 // Also read optional mandatory / minVersion flags from CDN latest manifest
+                // only when latest.json is at least as new as the chosen release (so stable
+                // v0.1.6 metadata never overrides a newer beta release like v0.1.8).
                 if let Ok(lat_resp) = client
                     .get(cdn_latest_manifest_url())
                     .send()
@@ -499,29 +530,36 @@ pub async fn check_for_updates(state: &LauncherState) -> UpdateReport {
                 {
                     if lat_resp.status().is_success() {
                         if let Ok(lat_json) = lat_resp.json::<serde_json::Value>().await {
-                            if let Some(m_flag) = lat_json.get("mandatory").and_then(|v| v.as_bool()) {
-                                launcher.mandatory = m_flag;
-                            }
-                            if let Some(mv) = lat_json
-                                .get("minVersion")
-                                .or_else(|| lat_json.get("minRequiredVersion"))
+                            let lat_applies = lat_json
+                                .get("version")
                                 .and_then(|v| v.as_str())
-                                .map(|s| s.trim().to_string())
-                                .filter(|s| !s.is_empty())
-                            {
-                                if compare_semver(&current, &mv) == Ordering::Less {
-                                    launcher.mandatory = true;
+                                .map(|v| compare_semver(v, &launcher.latest_version) != Ordering::Less)
+                                .unwrap_or(false);
+                            if lat_applies {
+                                if let Some(m_flag) = lat_json.get("mandatory").and_then(|v| v.as_bool()) {
+                                    launcher.mandatory = m_flag;
                                 }
-                                launcher.min_version = Some(mv);
-                            }
-                            if launcher.notes.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true)
-                            {
-                                if let Some(n) = lat_json
-                                    .get("notes")
+                                if let Some(mv) = lat_json
+                                    .get("minVersion")
+                                    .or_else(|| lat_json.get("minRequiredVersion"))
                                     .and_then(|v| v.as_str())
-                                    .filter(|s| !s.trim().is_empty())
+                                    .map(|s| s.trim().to_string())
+                                    .filter(|s| !s.is_empty())
                                 {
-                                    launcher.notes = Some(n.to_string());
+                                    if compare_semver(&current, &mv) == Ordering::Less {
+                                        launcher.mandatory = true;
+                                    }
+                                    launcher.min_version = Some(mv);
+                                }
+                                if launcher.notes.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true)
+                                {
+                                    if let Some(n) = lat_json
+                                        .get("notes")
+                                        .and_then(|v| v.as_str())
+                                        .filter(|s| !s.trim().is_empty())
+                                    {
+                                        launcher.notes = Some(n.to_string());
+                                    }
                                 }
                             }
                         }
@@ -736,6 +774,9 @@ pub fn collect_graphics_catalog_updates(
             size_bytes: effective_size,
             full_size_bytes: full_size,
             delta_patches,
+            slug: None,
+            channel: None,
+            requires_protected_download: false,
             is_delta,
         };
 
@@ -820,6 +861,9 @@ pub fn collect_cdn_mod_updates(
             size_bytes,
             full_size_bytes: size_bytes,
             delta_patches: vec![],
+            slug: raw_slug.map(|s| s.to_string()),
+            channel: None,
+            requires_protected_download: false,
             is_delta: false,
         };
         if let Some(pos) = mod_updates.iter().position(|u| u.mod_id == inst.id) {
@@ -836,7 +880,7 @@ pub fn validate_self_update_params<'a>(
     url: &'a str,
     expected_sha256: Option<&'a str>,
 ) -> Result<(String, String), String> {
-    let safe_url = validate_https_url(url, false)?;
+    let safe_url = crate::security::validate_trusted_self_update_url(url)?;
     let expected = expected_sha256
         .map(|s| s.trim())
         .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))
@@ -845,6 +889,35 @@ pub fn validate_self_update_params<'a>(
                 .to_string()
         })?;
     Ok((safe_url, expected.to_string()))
+}
+
+pub fn cleanup_stale_launcher_updates(library_dir: &str) {
+    let max_age = std::time::Duration::from_secs(24 * 60 * 60);
+    let dirs = [
+        PathBuf::from(library_dir).join("updates"),
+        std::env::temp_dir().join("FMReduxUpdater"),
+    ];
+    for dir in dirs {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let fname = entry.file_name().to_string_lossy().to_string();
+            if !fname.starts_with("FMRedux_Launcher_Update_") {
+                continue;
+            }
+            if let Ok(meta) = entry.metadata() {
+                if let Ok(modified) = meta.modified() {
+                    if let Ok(age) = modified.elapsed() {
+                        if age >= max_age {
+                            let _ = fs::remove_file(&path);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 pub async fn download_and_launch_self_update(
@@ -1000,15 +1073,21 @@ pub async fn download_and_launch_self_update(
 
     #[cfg(not(target_os = "macos"))]
     {
-        std::process::Command::new(&installer_path)
-            .args(["/P", "/UPDATE"])
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        // Wait ~2s in a hidden shell so this process exits and releases its file lock before
+        // NSIS runs CheckIfAppIsRunning, then upgrade in-place silently and auto-relaunch (/R).
+        // Pass installer path through env var to avoid any quoting/injection issues.
+        std::process::Command::new("cmd.exe")
+            .raw_arg("/C ping -n 3 127.0.0.1 >nul & start \"\" \"%FMREDUX_UPD_EXE%\" /P /UPDATE /R")
+            .env("FMREDUX_UPD_EXE", &installer_path)
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Kurulum başlatılamadı: {e}"))?;
 
-        // Release FMReduxLauncher.exe file lock smoothly so the NSIS updater can upgrade in place.
         let app_handle = app.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(700));
+            std::thread::sleep(std::time::Duration::from_millis(150));
             app_handle.exit(0);
         });
     }

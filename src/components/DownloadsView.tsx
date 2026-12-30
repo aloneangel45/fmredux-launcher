@@ -14,16 +14,10 @@ import {
   ShieldCheck,
   Sparkles,
   X,
-  Zap,
 } from "lucide-react";
 import { APP_VERSION, api } from "../lib/tauri";
+import { normalizeLanguage } from "../i18n";
 import { formatByteSize } from "../lib/format";
-import {
-  FMREDUX_PATREON_URL,
-  FMREDUX_SHOPIER_URL,
-  FREE_DOWNLOAD_LIMIT_MBPS,
-  isFastDownloadRole,
-} from "../lib/platform";
 import type { AuthUser, BootstrapResponse, CatalogItem, DownloadProgress, UpdateReport } from "../types";
 import type { Translation } from "../i18n/tr";
 
@@ -50,7 +44,6 @@ const SPARK_BARS = 28;
 export const DownloadsView: React.FC<DownloadsViewProps> = ({
   t,
   boot,
-  authUser,
   catalog,
   progress,
   installQueue,
@@ -64,6 +57,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   onUpdateMod,
   onToast,
 }) => {
+  const isTr = normalizeLanguage(boot.state.settings.language) === "tr";
   const [checking, setChecking] = useState(false);
   const [updatingSelf, setUpdatingSelf] = useState(false);
   const [updatingModId, setUpdatingModId] = useState<string | null>(null);
@@ -132,30 +126,30 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
       };
     };
 
-    if (trimmed.startsWith("enable ")) return parseMod("enable ", "Aktif Edildi", "emerald");
-    if (trimmed.startsWith("disable ")) return parseMod("disable ", "Devre Dışı", "slate");
-    if (trimmed.startsWith("install ")) return parseMod("install ", "Kuruldu", "emerald");
-    if (trimmed.startsWith("uninstall ")) return parseMod("uninstall ", "Kaldırıldı", "amber");
-    if (trimmed.startsWith("delta patch ")) return parseMod("delta patch ", "Delta Güncelleme", "sky");
+    if (trimmed.startsWith("enable ")) return parseMod("enable ", isTr ? "Aktif Edildi" : "Enabled", "emerald");
+    if (trimmed.startsWith("disable ")) return parseMod("disable ", isTr ? "Devre Dışı" : "Disabled", "slate");
+    if (trimmed.startsWith("install ")) return parseMod("install ", isTr ? "Kuruldu" : "Installed", "emerald");
+    if (trimmed.startsWith("uninstall ")) return parseMod("uninstall ", isTr ? "Kaldırıldı" : "Removed", "amber");
+    if (trimmed.startsWith("delta patch ")) return parseMod("delta patch ", isTr ? "Delta Güncelleme" : "Delta Update", "sky");
     if (trimmed.startsWith("switch profile ")) {
       return {
-        title: "Mod Profili Değiştirildi",
-        badge: "Profil",
+        title: isTr ? "Mod Profili Değiştirildi" : "Mod Profile Switched",
+        badge: isTr ? "Profil" : "Profile",
         tone: "sky" as const,
         icon: "/brand/app-icon.png",
       };
     }
     if (trimmed.includes("health repair")) {
       return {
-        title: "VFS & Mod Bağlantıları Onarıldı",
-        badge: "Onarım",
+        title: isTr ? "VFS & Mod Bağlantıları Onarıldı" : "VFS & Mod Links Repaired",
+        badge: isTr ? "Onarım" : "Repair",
         tone: "emerald" as const,
         icon: "/brand/app-icon.png",
       };
     }
     return {
       title: trimmed,
-      badge: "Sistem",
+      badge: isTr ? "Sistem" : "System",
       tone: "slate" as const,
       icon: "/brand/app-icon.png",
     };
@@ -175,7 +169,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="font-label text-[11px] font-extrabold uppercase tracking-[0.18em] text-[var(--accent)]">
-                FMREDUX İNDİRME YÖNETİCİSİ
+                {isTr ? "FMREDUX İNDİRME YÖNETİCİSİ" : "FMREDUX DOWNLOAD MANAGER"}
               </div>
               <h1 className="font-display font-black text-2xl text-white mt-0.5">
                 {t.downloads.title}
@@ -188,7 +182,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                   className="px-4 py-2.5 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-xs font-display font-bold flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Tümünü Güncelle ({updates.modUpdates.length})
+                  {isTr
+                    ? `Tümünü Güncelle (${updates.modUpdates.length})`
+                    : `Update All (${updates.modUpdates.length})`}
                 </button>
               )}
               <button
@@ -224,7 +220,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
             <div className="lg:col-span-7 grid grid-cols-3 gap-3 text-xs">
               <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] px-3.5 py-2.5">
                 <div className="flex items-center gap-1.5 text-[10px] font-label font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                  <Gauge className="w-3.5 h-3.5 text-[var(--accent)]" /> ANLIK HIZ
+                  <Gauge className="w-3.5 h-3.5 text-[var(--accent)]" /> {isTr ? "ANLIK HIZ" : "CURRENT SPEED"}
                 </div>
                 <div className="font-display font-black text-base text-white mt-0.5">
                   {currentSpeed.toFixed(1)}{" "}
@@ -234,7 +230,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
 
               <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] px-3.5 py-2.5">
                 <div className="flex items-center gap-1.5 text-[10px] font-label font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                  <Activity className="w-3.5 h-3.5 text-emerald-400" /> ZİRVE HIZ
+                  <Activity className="w-3.5 h-3.5 text-emerald-400" /> {isTr ? "ZİRVE HIZ" : "PEAK SPEED"}
                 </div>
                 <div className="font-display font-black text-base text-white mt-0.5">
                   {peakSpeed.toFixed(1)}{" "}
@@ -244,83 +240,28 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
 
               <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] px-3.5 py-2.5">
                 <div className="flex items-center gap-1.5 text-[10px] font-label font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                  <HardDrive className="w-3.5 h-3.5 text-sky-400" /> DURUM
+                  <HardDrive className="w-3.5 h-3.5 text-sky-400" /> {isTr ? "DURUM" : "STATUS"}
                 </div>
                 <div className="font-display font-bold text-sm text-white mt-1 truncate">
                   {progress
-                    ? "Aktif Aktarım"
+                    ? isTr
+                      ? "Aktif Aktarım"
+                      : "Transferring"
                     : installQueue.length > 0
-                      ? `${installQueue.length} Sırada`
+                      ? isTr
+                        ? `${installQueue.length} Sırada`
+                        : `${installQueue.length} Queued`
                       : updateCount > 0
-                        ? `${updateCount} Güncelleme`
-                        : "Her Şey Güncel"}
+                        ? isTr
+                          ? `${updateCount} Güncelleme`
+                          : `${updateCount} Updates`
+                        : isTr
+                          ? "Her Şey Güncel"
+                          : "All Up to Date"}
                 </div>
               </div>
             </div>
           </div>
-
-          {/* Free (2 MB/s) vs Supporter (Unlimited — Patreon / Shopier) Speed Tier Card */}
-          {(() => {
-            const isFast = isFastDownloadRole(authUser?.role);
-            const isTr = (boot.state.settings.language ?? "tr").toLowerCase().startsWith("tr");
-            if (isFast) {
-              return (
-                <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2.5 text-emerald-200 font-semibold">
-                    <Zap className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>
-                      {isTr
-                        ? "Destekçi Hızı Aktif — Sınırsız yüksek hızlı R2 CDN indirmesi açık."
-                        : "Supporter Speed Active — Unlimited high-speed R2 CDN downloads unlocked."}
-                    </span>
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold uppercase tracking-wider text-emerald-300 shrink-0">
-                    {isTr ? "Sınırsız Hız" : "Unlimited"}
-                  </span>
-                </div>
-              );
-            }
-            return (
-              <div className="rounded-2xl bg-gradient-to-r from-[var(--accent)]/12 via-white/[0.03] to-amber-500/10 border border-[var(--accent)]/30 px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="px-2.5 py-0.5 rounded-full bg-white/[0.07] border border-white/10 text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                      {isTr
-                        ? `Ücretsiz Hız: ${FREE_DOWNLOAD_LIMIT_MBPS.toFixed(1)} MB/s`
-                        : `Free Speed: ${FREE_DOWNLOAD_LIMIT_MBPS.toFixed(1)} MB/s`}
-                    </span>
-                    <span className="font-display font-extrabold text-white flex items-center gap-1">
-                      <Zap className="w-3.5 h-3.5 text-[var(--accent)]" />
-                      {isTr
-                        ? "Hızlı İndirme (Sınırsız) — Destekçi Ol"
-                        : "Fast Download (Unlimited) — Become a Supporter"}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                    {isTr
-                      ? "Ücretsiz indirmeler 2 MB/s ile sınırlandırılır. Patreon veya Shopier üzerinden destek olduğunda tüm Windows & macOS paketlerini sınırsız hızda indirirsin."
-                      : "Free downloads are capped at 2 MB/s. Support FMRedux via Patreon or Shopier to unlock unlimited download speeds on both Windows & macOS."}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                  <button
-                    onClick={() => void api.openExternal(FMREDUX_PATREON_URL)}
-                    className="fmredux-launch-btn px-4 py-2 rounded-full text-white text-xs font-display font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Zap className="w-3.5 h-3.5" />
-                    Patreon
-                  </button>
-                  <button
-                    onClick={() => void api.openExternal(FMREDUX_SHOPIER_URL)}
-                    className="px-4 py-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/15 text-white text-xs font-display font-bold flex items-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Zap className="w-3.5 h-3.5 text-amber-300" />
-                    Shopier
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
         </section>
 
         {/* 2. Hero Active Download / Verify / Install Card */}
@@ -344,48 +285,69 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                     }`}
                   >
                     {progress.stage === "installing"
-                      ? "KURULUYOR (PNG8)"
+                      ? isTr
+                        ? "KURULUYOR"
+                        : "INSTALLING"
                       : progress.stage === "verifying"
-                        ? "SHA-256 DOĞRULANIYOR"
-                        : "İNDİRİLİYOR"}
+                        ? isTr
+                          ? "SHA-256 DOĞRULANIYOR"
+                          : "VERIFYING SHA-256"
+                        : isTr
+                          ? "İNDİRİLİYOR"
+                          : "DOWNLOADING"}
                   </span>
                   <span className="text-[11px] text-[var(--text-muted)] font-semibold">
                     {progress.stage === "installing"
                       ? progress.total > 0
-                        ? `${progress.downloaded.toLocaleString("tr-TR")} / ${progress.total.toLocaleString("tr-TR")} görsel`
-                        : "Dosyalar hazırlanıyor..."
+                        ? isTr
+                          ? `${progress.downloaded.toLocaleString("tr-TR")} / ${progress.total.toLocaleString("tr-TR")} dosya`
+                          : `${progress.downloaded.toLocaleString("en-US")} / ${progress.total.toLocaleString("en-US")} files`
+                        : isTr
+                          ? "Dosyalar hazırlanıyor..."
+                          : "Preparing files..."
                       : progress.stage === "verifying"
-                        ? "Bütünlük imzası kontrol ediliyor..."
+                        ? isTr
+                          ? "Bütünlük imzası kontrol ediliyor..."
+                          : "Checking integrity hash..."
                         : progress.total > 0
                           ? `${formatByteSize(progress.downloaded)} / ${formatByteSize(progress.total)}`
                           : formatByteSize(progress.downloaded)}
                   </span>
                 </div>
                 <div className="font-display font-black text-base text-white truncate">
-                  {activeMeta?.name ?? progress.modId}
+                  {activeMeta?.name ??
+                    (progress.modId === "bepinex.core"
+                      ? isTr
+                        ? "BepInEx 6 IL2CPP Altyapısı"
+                        : "BepInEx 6 IL2CPP Framework"
+                      : progress.modId === "fmredux.launcher"
+                        ? "FMRedux Launcher"
+                        : progress.modId)}
                 </div>
               </div>
               <div className="text-right shrink-0 flex items-center gap-3">
-                {progress.stage === "downloading" && (
+                {progress.stage === "downloading" &&
+                  progress.modId !== "bepinex.core" &&
+                  progress.modId !== "fmredux.launcher" && (
                   <div className="flex items-center gap-1.5">
                     {onPauseDownload && (
                       <button
                         onClick={() => onPauseDownload(progress.modId)}
-                        title="Duraklat (kaldığı yerden devam eder)"
+                        title={isTr ? "Duraklat (kaldığı yerden devam eder)" : "Pause (resumes from exact byte)"}
                         className="px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-200 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
                       >
                         <Pause className="w-3.5 h-3.5" />
-                        Duraklat
+                        {isTr ? "Duraklat" : "Pause"}
                       </button>
                     )}
                     {onCancelDownload && (
                       <button
                         onClick={() => onCancelDownload(progress.modId)}
-                        title="İndirmeyi iptal et"
+                        title={isTr ? "İndirmeyi iptal et" : "Cancel download"}
                         className="px-3 py-1.5 rounded-full bg-red-500/12 hover:bg-red-500/25 border border-red-400/35 text-red-300 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
-                        İptal
+                        {isTr ? "İptal" : "Cancel"}
                       </button>
                     )}
                   </div>
@@ -429,10 +391,13 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
           <section className="rounded-[24px] bg-white/[0.025] border border-white/[0.07] p-5 space-y-3">
             <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06]">
               <span className="font-label text-xs font-extrabold uppercase tracking-[0.16em] text-amber-400 flex items-center gap-1.5">
-                <Clock className="w-4 h-4" /> Sırada Bekleyenler ({installQueue.length})
+                <Clock className="w-4 h-4" />{" "}
+                {isTr ? `Sırada Bekleyenler (${installQueue.length})` : `Up Next (${installQueue.length})`}
               </span>
               <span className="text-[11px] text-[var(--text-muted)]">
-                Aktif kurulum bitince sıradaki otomatik başlar
+                {isTr
+                  ? "Aktif kurulum bitince sıradaki otomatik başlar"
+                  : "Starts automatically after the active install finishes"}
               </span>
             </div>
             <div className="divide-y divide-white/[0.05]">
@@ -450,7 +415,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                     <div className="min-w-0">
                       <div className="text-sm font-bold text-white truncate">{q.name}</div>
                       <div className="text-[11px] text-[var(--text-muted)]">
-                        {q.sizeBytes > 0 ? formatByteSize(q.sizeBytes) : "Sırada"}
+                        {q.sizeBytes > 0 ? formatByteSize(q.sizeBytes) : isTr ? "Sırada" : "Queued"}
                       </div>
                     </div>
                   </div>
@@ -458,7 +423,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                     {idx > 0 && onMoveQueuedTop && (
                       <button
                         onClick={() => onMoveQueuedTop(q.id)}
-                        title="En öne al"
+                        title={isTr ? "En öne al" : "Move to top"}
                         className="p-2 rounded-full bg-white/[0.05] hover:bg-white/[0.12] text-[var(--text-secondary)] hover:text-white transition cursor-pointer"
                       >
                         <ArrowUp className="w-3.5 h-3.5" />
@@ -468,7 +433,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                       onClick={() => onRemoveQueued(q.id)}
                       className="px-3 py-1.5 rounded-full bg-white/[0.05] hover:bg-red-500/20 text-[var(--text-muted)] hover:text-red-300 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
                     >
-                      <X className="w-3.5 h-3.5" /> Kaldır
+                      <X className="w-3.5 h-3.5" /> {isTr ? "Kaldır" : "Remove"}
                     </button>
                   </div>
                 </div>
@@ -553,6 +518,8 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               <div className="divide-y divide-white/[0.06]">
                 {updates.modUpdates.map((mu) => {
                   const meta = modLookup.get(mu.modId);
+                  const alreadyQueued = installQueue.some((q) => q.id === mu.modId);
+                  const isActiveMod = progress?.modId === mu.modId;
                   return (
                     <div
                       key={mu.modId}
@@ -576,7 +543,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                                 {mu.isDelta ? (
                                   <span className="inline-flex items-center gap-1.5">
                                     <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold text-[11px]">
-                                      {formatByteSize(mu.sizeBytes)} güncelleme
+                                      {isTr
+                                        ? `${formatByteSize(mu.sizeBytes)} güncelleme`
+                                        : `${formatByteSize(mu.sizeBytes)} patch`}
                                     </span>
                                     {mu.fullSizeBytes && mu.fullSizeBytes > mu.sizeBytes && (
                                       <span className="line-through text-[11px] text-[var(--text-muted)]">
@@ -595,7 +564,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         </div>
                       </div>
                       <button
-                        disabled={updatingModId === mu.modId}
+                        disabled={updatingModId === mu.modId || alreadyQueued || isActiveMod}
                         onClick={async () => {
                           setUpdatingModId(mu.modId);
                           try {
@@ -607,11 +576,17 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         className="fmredux-launch-btn px-4 py-2 rounded-full text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 shrink-0 cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />{" "}
-                        {updatingModId === mu.modId
+                        {isActiveMod || updatingModId === mu.modId
                           ? t.library.installing
-                          : progress
-                            ? "+ Sıraya Ekle"
-                            : t.downloads.updateNow}
+                          : alreadyQueued
+                            ? isTr
+                              ? "Sırada"
+                              : "Queued"
+                            : progress
+                              ? isTr
+                                ? "+ Sıraya Ekle"
+                                : "+ Queue"
+                              : t.downloads.updateNow}
                       </button>
                     </div>
                   );

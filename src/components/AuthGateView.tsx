@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Bug, CheckCircle2, ExternalLink, Eye, EyeOff, Lock, Mail, Minus, Rocket, ShieldCheck, Square, User, X } from "lucide-react";
 import { APP_VERSION, api } from "../lib/tauri";
-import type { AuthSessionStatus, LanguageCode } from "../types";
+import type { AuthSessionStatus, LanguageCode, LegalDocsBundle } from "../types";
 import type { Translation } from "../i18n/tr";
 import { LanguageDropdown } from "./LanguageDropdown";
 
@@ -10,6 +10,7 @@ interface AuthGateViewProps {
   lang: LanguageCode;
   onSelectLang: (next: LanguageCode) => void;
   onOpenBugReport: () => void;
+  onOpenLegal: (tab: keyof LegalDocsBundle) => void;
   onAuthenticated: (status: AuthSessionStatus) => void;
 }
 
@@ -18,6 +19,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
   lang,
   onSelectLang,
   onOpenBugReport,
+  onOpenLegal,
   onAuthenticated,
 }) => {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -25,6 +27,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingVerifyEmail, setPendingVerifyEmail] = useState<string | null>(null);
@@ -45,6 +48,14 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
     setError(null);
     setPendingVerifyEmail(null);
     setResendState("idle");
+    if (mode === "register" && !termsAccepted) {
+      setError(
+        lang === "tr"
+          ? "Hesap oluşturmak için Üyelik Sözleşmesi ve Gizlilik Politikası'nı onaylamalısın."
+          : "Please accept the Terms and Privacy Policy to create an account."
+      );
+      return;
+    }
     setBusy(true);
     try {
       const res =
@@ -292,10 +303,75 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
               </div>
             )}
 
+            {mode === "register" && (
+              <label className="flex items-start gap-2.5 rounded-xl bg-white/[0.03] border border-white/10 p-3 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(e) => setTermsAccepted(e.target.checked)}
+                  className="mt-0.5 w-3.5 h-3.5 accent-[#F21B2D] cursor-pointer shrink-0"
+                />
+                <span className="leading-relaxed">
+                  {lang === "tr" ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenLegal("terms");
+                        }}
+                        className="font-bold text-white underline decoration-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                      >
+                        Üyelik &amp; Satış Sözleşmesi
+                      </button>
+                      {" "}ve{" "}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenLegal("privacy");
+                        }}
+                        className="font-bold text-white underline decoration-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                      >
+                        Gizlilik Politikası (KVKK)
+                      </button>
+                      &apos;nı okudum, kabul ediyorum.
+                    </>
+                  ) : (
+                    <>
+                      I agree to the{" "}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenLegal("terms");
+                        }}
+                        className="font-bold text-white underline decoration-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                      >
+                        Terms &amp; Refund Policy
+                      </button>
+                      {" "}and{" "}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenLegal("privacy");
+                        }}
+                        className="font-bold text-white underline decoration-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                      >
+                        Privacy Policy
+                      </button>
+                      .
+                    </>
+                  )}
+                </span>
+              </label>
+            )}
+
             <button
               type="submit"
-              disabled={busy}
-              className="fmredux-launch-btn w-full py-3 rounded-full text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+              disabled={busy || (mode === "register" && !termsAccepted)}
+              className="fmredux-launch-btn w-full py-3 rounded-full text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <Rocket className="w-4 h-4" />
               {busy
@@ -309,7 +385,13 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
           </form>
 
           <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-            <span>{mode === "login" ? t.auth.needAccountHint : t.auth.alreadyAccountHint}</span>
+            <button
+              type="button"
+              onClick={() => onOpenLegal("terms")}
+              className="font-semibold text-[var(--text-secondary)] hover:text-white hover:underline cursor-pointer"
+            >
+              {t.about.tabTerms}
+            </button>
             <button
               type="button"
               onClick={() => api.openExternal("https://fmredux.com").catch(() => {})}

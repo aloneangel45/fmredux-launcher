@@ -41,6 +41,62 @@ fn infer_options(key: &str, description: &str) -> Vec<String> {
             "Off".into(),
         ];
     }
+    if key.eq_ignore_ascii_case("QualityTier") {
+        return vec!["low".into(), "medium".into(), "high".into()];
+    }
+    if key.eq_ignore_ascii_case("ForceCompetitionTheme") {
+        return vec![
+            "auto".into(),
+            "superlig".into(),
+            "ucl".into(),
+            "uel".into(),
+            "uecl".into(),
+            "usc".into(),
+            "ztk".into(),
+            "superkupa".into(),
+        ];
+    }
+    if key.eq_ignore_ascii_case("ExternalStadiumPriority") {
+        return vec!["FMReduxFirst".into(), "ExternalFirst".into()];
+    }
+    if key.eq_ignore_ascii_case("CommentaryTempo") {
+        return vec!["NonStop".into(), "Balanced".into(), "CriticalOnly".into()];
+    }
+    if key.eq_ignore_ascii_case("Language") {
+        return vec!["tr".into(), "en".into()];
+    }
+    if key.eq_ignore_ascii_case("PerformanceMode") {
+        return vec!["Lite".into(), "Standard".into(), "Ultra".into()];
+    }
+    if key.eq_ignore_ascii_case("ForceTheme") {
+        return vec![
+            "Auto".into(),
+            "superlig".into(),
+            "lig1".into(),
+            "lig2".into(),
+            "lig3".into(),
+            "bal".into(),
+            "ztk".into(),
+            "superkupa".into(),
+            "friendly".into(),
+        ];
+    }
+    if key.eq_ignore_ascii_case("ChannelBug") {
+        return vec![
+            "Auto".into(),
+            "bein".into(),
+            "trtspor".into(),
+            "htspor".into(),
+            "sifirtv".into(),
+            "atv".into(),
+            "tff".into(),
+            "fmredux".into(),
+            "off".into(),
+        ];
+    }
+    if key.eq_ignore_ascii_case("LayoutPreset") {
+        return (0..=10).map(|i| format!("V{i}")).collect();
+    }
     // Check pattern like `Acceptable values: a, b, c`
     if let Some(idx) = description.to_ascii_lowercase().find("acceptable values:") {
         let rest = &description[idx + "acceptable values:".len()..];
@@ -241,24 +297,97 @@ fn known_default_for_key(section: &str, key: &str) -> Option<&'static str> {
         section.to_ascii_lowercase().as_str(),
         key.to_ascii_lowercase().as_str(),
     ) {
-        ("audio", "volume") => Some("0.85"),
-        ("audio", "criticalboost") => Some("1.15"),
+        // Spiker (TR + EN v7)
+        ("general", "language") => Some("tr"),
+        ("general", "hidevanillasubtitlebar") => Some("true"),
+        ("audio", "volume") => Some("0.78"),
+        ("audio", "playernamegaindb") => Some("0.0"),
+        ("audio", "criticalboost") => Some("1.0"),
         ("audio", "duckothermodaudio") => Some("true"),
-        ("audio", "duckfactor") => Some("0.35"),
+        ("audio", "duckfactor") => Some("0.82"),
         ("broadcastintro", "enableintrosequence") => Some("true"),
         ("broadcastintro", "intromode") => Some("Full"),
         ("broadcastintro", "enablebumpervideo") => Some("true"),
+        ("broadcastintro", "enablecornercamera") => Some("true"),
         ("broadcastintro", "enablematchcard") => Some("true"),
         ("features", "momentumengine") => Some("true"),
         ("features", "vardrama") => Some("true"),
         ("features", "shootoutnarration") => Some("true"),
+        ("features", "energycurve") => Some("true"),
         ("features", "replayanalysis") => Some("true"),
-        ("playback", "onlyduringhighlights") => Some("false"),
-        ("playback", "buildupcooldownseconds") => Some("2.5"),
-        ("playback", "playercallcooldownseconds") => Some("1.4"),
-        ("playback", "sameplayercooldownseconds") => Some("3.6"),
+        ("features", "studioopening") => Some("true"),
+        ("features", "statstalk") => Some("true"),
+        ("features", "stadiumcalls") => Some("true"),
+        ("features", "milestones") => Some("true"),
+        ("playback", "onlyduringhighlights") => Some("true"),
+        ("playback", "commentarytempo") => Some("Balanced"),
+        ("playback", "buildupcooldownseconds") => Some("2.0"),
+        ("playback", "playercallcooldownseconds") => Some("1.1"),
+        ("playback", "sameplayercooldownseconds") => Some("3.2"),
+        ("playback", "clubcallcooldownseconds") => Some("18.0"),
         ("playback", "nihatfrequency") => Some("1.0"),
-        ("general", "performancemode") => Some("Standard"),
+        // Broadcast UI & Modular Scoreboard
+        ("general", "performancemode") => Some("Ultra"),
+        ("general", "hidevanillacommentarybar") => Some("false"),
+        ("general", "forcetheme") => Some("Auto"),
+        ("general", "channelbug") => Some("Auto"),
+        ("general", "layoutpreset") => Some("V0"),
+        ("general", "scale") => Some("0.83"),
+        ("intro", "intromode") => Some("Full"),
+        ("intro", "enablebumpervideo") => Some("true"),
+        ("intro", "enablestadiumflyover") => Some("true"),
+        ("intro", "enablecornercamera") => Some("true"),
+        ("intro", "introvolume") => Some("0.85"),
+        ("broadcast", "enableothermatchgoalalerts") => Some("true"),
+        ("broadcast", "enableothermatchtablechain") => Some("true"),
+        ("eastereggs", "enabled") => Some("true"),
+        ("modules", "showportraitsonsub") => Some("true"),
+        ("modules", "showfeaturedplayer") => Some("true"),
+        ("modules", "showcornersmodule") => Some("true"),
+        ("modules", "showpossessionandshots") => Some("true"),
+        ("modules", "showothermatchgoals") => Some("true"),
+        // 3D Stadiums (v5.6.4)
+        ("general", "qualitytier") => Some("high"),
+        ("general", "forcecompetitiontheme") => Some("auto"),
+        ("general", "skipnormalmapsforfps") => Some("false"),
+        ("choreo", "enablechoreo") => Some("true"),
+        ("choreo", "enableregularmatchchoreo") => Some("true"),
+        ("choreo", "autohidechoreoafterkickoff") => Some("true"),
+        ("choreo", "choreohidedelaysec") => Some("5.0"),
+        ("choreo", "forcechoreoid") => Some("auto"),
+        ("stadium", "animateledboards") => Some("true"),
+        ("stadium", "ledscrollspeed") => Some("0.045"),
+        ("stadium", "hidevanillaadboards") => Some("true"),
+        ("stadium", "alignbenchcharacterstodugout") => Some("true"),
+        ("stadium", "stadiumbrightness") => Some("1.0"),
+        ("crowd", "enablecrowdremap") => Some("true"),
+        ("crowd", "crowdminfillratio") => Some("0.92"),
+        ("crowd", "hidevanillaseatsvianomesh") => Some("true"),
+        ("crowd", "enablecameranearcrowdcull") => Some("true"),
+        ("crowd", "cameranearcrowdradius") => Some("5.0"),
+        ("compatibility", "autohideexternalstadiums") => Some("true"),
+        ("compatibility", "externalstadiumpriority") => Some("FMReduxFirst"),
+        ("performance", "matchtargetfps") => Some("80"),
+        ("performance", "unlockvsyncinmatch") => Some("true"),
+        // Süper Lig Atmosfer (v1.1.0)
+        ("audio", "mastervolume") => Some("0.24"),
+        ("audio", "ceremonyvolume") => Some("0.76"),
+        ("audio", "chantsvolume") => Some("0.65"),
+        ("audio", "goalmusicvolume") => Some("0.72"),
+        ("audio", "reactionsvolume") => Some("0.68"),
+        ("audio", "bedvolume") => Some("0.35"),
+        ("audio", "mutefm27nativecrowd") => Some("true"),
+        ("matchday", "enableistiklalmarsi") => Some("true"),
+        ("matchday", "enablerealpa") => Some("false"),
+        ("matchday", "enablevictorykalearkasi") => Some("true"),
+        ("matchday", "enableintrofullmatch") => Some("true"),
+        ("matchday", "introfullmatchseconds") => Some("30.0"),
+        ("matchday", "prematchceremonyholdseconds") => Some("53.0"),
+        ("matchday", "yasaanthemseconds") => Some("25.0"),
+        ("developer", "devdebugpanel") => Some("true"),
+        // Club HUD (v1.5.2)
+        ("general", "onlyontransferandplayerscreens") => Some("true"),
+        ("trophies", "enablerealtrophyimages") => Some("true"),
         _ => None,
     }
 }
@@ -431,6 +560,23 @@ mod tests {
         let reread = read_cfg_file(&cfg_path).unwrap();
         assert!(reread.exists);
         assert_eq!(reread.sections[0].entries[0].value, "0");
+    }
+
+    #[test]
+    fn infers_dropdown_options_for_new_mods() {
+        assert_eq!(infer_options("QualityTier", ""), vec!["low", "medium", "high"]);
+        assert!(infer_options("ForceCompetitionTheme", "").contains(&"ucl".to_string()));
+        assert_eq!(
+            infer_options("CommentaryTempo", ""),
+            vec!["NonStop", "Balanced", "CriticalOnly"]
+        );
+        assert_eq!(infer_options("LayoutPreset", "").len(), 11);
+        assert_eq!(known_default_for_key("Audio", "MasterVolume"), Some("0.24"));
+        assert_eq!(known_default_for_key("Performance", "MatchTargetFps"), Some("80"));
+        assert_eq!(
+            known_default_for_key("Trophies", "EnableRealTrophyImages"),
+            Some("true")
+        );
     }
 
     #[test]
