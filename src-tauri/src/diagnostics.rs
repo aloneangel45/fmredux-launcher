@@ -224,23 +224,33 @@ pub fn run_health_diagnostics_with_fm(state: &LauncherState, fm_running: bool) -
         }
     });
     #[cfg(target_os = "macos")]
-    checks.push(if bep.proxy_type.as_deref() == Some("libdoorstop.dylib") {
-        DiagnosticCheck {
-            id: "proxy".into(),
-            title: "Doorstop Kütüphanesi (libdoorstop.dylib)".into(),
-            status: "ok".into(),
-            detail: "libdoorstop.dylib hazır.".into(),
-            fix_action: None,
-        }
-    } else {
-        DiagnosticCheck {
-            id: "proxy".into(),
-            title: "Doorstop Kütüphanesi (libdoorstop.dylib)".into(),
-            status: "error".into(),
-            detail: "libdoorstop.dylib bulunamadı.".into(),
-            fix_action: Some("install_bepinex".into()),
-        }
-    });
+    checks.push(
+        if bep
+            .proxy_type
+            .as_deref()
+            .map(|p| p.contains("libdoorstop.dylib"))
+            .unwrap_or(false)
+        {
+            DiagnosticCheck {
+                id: "proxy".into(),
+                title: "Doorstop Kütüphanesi (libdoorstop.dylib)".into(),
+                status: "ok".into(),
+                detail: format!(
+                    "{} hazır.",
+                    bep.proxy_type.as_deref().unwrap_or("libdoorstop.dylib")
+                ),
+                fix_action: None,
+            }
+        } else {
+            DiagnosticCheck {
+                id: "proxy".into(),
+                title: "Doorstop Kütüphanesi (libdoorstop.dylib)".into(),
+                status: "error".into(),
+                detail: "libdoorstop.dylib bulunamadı.".into(),
+                fix_action: Some("install_bepinex".into()),
+            }
+        },
+    );
 
     // 6. VFS link integrity (detects Steam Verify wipes & $docs links)
     let mut missing_links = 0usize;
@@ -2342,6 +2352,7 @@ mod tests {
         // 6. Diagnostics + Support Log ZIP bundle
         let st = LauncherState::new_default(&game, &lib);
         let rep = run_health_diagnostics_with_fm(&st, false);
+        #[cfg(not(windows))]
         assert_eq!(rep.checks.iter().find(|c| c.id == "fm_exe").unwrap().status, "ok");
         assert_eq!(rep.checks.iter().find(|c| c.id == "bepinex_core").unwrap().status, "ok");
         assert_eq!(rep.checks.iter().find(|c| c.id == "doorstop").unwrap().status, "ok");

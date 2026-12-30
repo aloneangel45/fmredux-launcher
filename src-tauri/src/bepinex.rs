@@ -1230,15 +1230,15 @@ mod tests {
         )
         .unwrap();
         set_bepinex_console_visibility(&game, true).unwrap();
-        let updated = fs::read_to_string(&cfg_path).unwrap();
+        let updated = fs::read_to_string(&cfg_path).unwrap().replace("\r\n", "\n");
         assert!(updated.contains("# keep comment"));
-        assert!(updated.contains("[Logging.Console]\r\n# keep comment\r\nEnabled = false"));
-        assert!(updated.contains("[Logging.Disk]\r\nEnabled = true"));
+        assert!(updated.contains("[Logging.Console]\n# keep comment\nEnabled = false"));
+        assert!(updated.contains("[Logging.Disk]\nEnabled = true"));
 
         set_bepinex_console_visibility(&game, false).unwrap();
-        let re_enabled = fs::read_to_string(&cfg_path).unwrap();
-        assert!(re_enabled.contains("[Logging.Console]\r\n# keep comment\r\nEnabled = true"));
-        assert!(re_enabled.contains("[Logging.Disk]\r\nEnabled = true"));
+        let re_enabled = fs::read_to_string(&cfg_path).unwrap().replace("\r\n", "\n");
+        assert!(re_enabled.contains("[Logging.Console]\n# keep comment\nEnabled = true"));
+        assert!(re_enabled.contains("[Logging.Disk]\nEnabled = true"));
     }
 
     #[test]
