@@ -149,7 +149,9 @@ jobs:
 
       - name: Run Rust unit & integration tests
         working-directory: src-tauri
-        run: cargo test --locked
+        run: |
+          cargo test --locked
+          rm -rf target/debug
 
       - name: Pre-build Universal fmredux-pack helper binary
         working-directory: src-tauri
@@ -197,9 +199,24 @@ jobs:
           STAGE="dmg-stage"
           rm -rf "$STAGE"
           mkdir -p "$STAGE"
-          cp -R "$APP" "$STAGE/"
+          ditto "$APP" "$STAGE/$(basename "$APP")"
           ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname "FMRedux Launcher" -srcfolder "$STAGE" -ov -format UDZO "$OUT/$DMG_NAME"
+
+          # Free intermediate build artifacts before DMG packaging to avoid runner ENOSPC
+          df -h
+          rm -rf src-tauri/target/aarch64-apple-darwin src-tauri/target/x86_64-apple-darwin
+
+          APP_MB=$(du -sm "$STAGE" | awk '{print $1}')
+          VOL_MB=$((APP_MB + 128))
+          echo "Packaging DMG from ${APP_MB}MB stage (volume size ${VOL_MB}MB)..."
+          hdiutil create \
+            -volname "FMRedux Launcher" \
+            -srcfolder "$STAGE" \
+            -size "${VOL_MB}m" \
+            -fs HFS+ \
+            -ov \
+            -format UDZO \
+            "$OUT/$DMG_NAME"
 
           (cd "$OUT" && shasum -a 256 "$DMG_NAME" > SHA256SUMS-macos.txt)
           ls -lh "$OUT"
