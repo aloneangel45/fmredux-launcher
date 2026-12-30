@@ -18,9 +18,9 @@ export const DEFAULT_SHOWCASE: ShowcaseManifest = {
       titleTr: "Süper Lig 3D Stadyumlar",
       titleEn: "Super Lig 3D Stadiums",
       subtitleTr:
-        "Kadıköy, RAMS Park, Tüpraş ve Papara Park; 3 LOD optimizasyonu, dev tribün koreografileri, LED panolar ve canlı F1 kontrol paneliyle FM27 sahasında.",
+        "Kadıköy, RAMS Park, Tüpraş ve Papara Park; 4 LOD optimizasyonu, dev tribün koreografileri, LED panolar ve canlı F1 kontrol paneliyle FM27 sahasında.",
       subtitleEn:
-        "Kadikoy, RAMS Park, Tupras, and Papara Park rebuilt in 3D with 3-tier LODs, giant tifo choreographies, LED boards, and a live F1 control panel.",
+        "Kadikoy, RAMS Park, Tupras, and Papara Park rebuilt in 3D with 4-tier LODs, giant tifo choreographies, LED boards, and a live F1 control panel.",
       highlightsTr: [
         "4 büyük Süper Lig stadı: özel mimari, 3D taraftar yerleşimi ve yüksek FPS LOD geçişleri",
         "Maç içi dev koreografiler: Lefter, Şampiyonların Efendisi, 1903 Kartal ve 61 Trabzon",

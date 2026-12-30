@@ -163,6 +163,62 @@ pub fn atomic_write_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
     ))
 }
 
+/// Writes sensitive data (such as `session.json`) atomically with owner-only `0o600` permissions
+/// on Unix (`0o700` parent directory best-effort).
+pub fn atomic_write_private_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
+    #[cfg(not(unix))]
+    {
+        atomic_write_bytes(path, data)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent).map_err(|e| format!("Klasör oluşturulamadı: {e}"))?;
+        if let Ok(meta) = fs::metadata(parent) {
+            let mut perms = meta.permissions();
+            perms.set_mode(0o700);
+            let _ = fs::set_permissions(parent, perms);
+        }
+
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let fname = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("fmredux_private");
+        let tmp_path = parent.join(format!(".{fname}.tmp-{pid}-{seq}"));
+        {
+            let mut f = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp_path)
+                .map_err(|e| format!("Özel geçici dosya açılamadı: {e}"))?;
+            f.write_all(data)
+                .map_err(|e| format!("Özel geçici dosya yazılamadı: {e}"))?;
+            f.sync_all()
+                .map_err(|e| format!("Disk senkronizasyonu başarısız: {e}"))?;
+        }
+        if let Err(e) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!(
+                "Özel dosya atomik olarak kaydedilemedi ({}): {e}",
+                path.display()
+            ));
+        }
+        if let Ok(meta) = fs::metadata(path) {
+            let mut perms = meta.permissions();
+            perms.set_mode(0o600);
+            let _ = fs::set_permissions(path, perms);
+        }
+        Ok(())
+    }
+}
+
 /// Strictly validates external or API URLs to prevent RCE via custom URI schemes or SSRF.
 pub fn validate_https_url(raw: &str, allow_local_dev: bool) -> Result<String, String> {
     let trimmed = raw.trim();
@@ -975,5 +1031,19 @@ mod tests {
             "https://fmredux.com/api/me/custom-orders/../admin/license"
         )
         .is_none());
+    }
+
+    #[test]
+    fn atomic_write_private_bytes_sets_0600_on_unix() {
+        let tmp = tempdir().unwrap();
+        let p = tmp.path().join("private_dir").join("session.json");
+        atomic_write_private_bytes(&p, br#"{"token":"secret"}"#).unwrap();
+        assert_eq!(fs::read(&p).unwrap(), br#"{"token":"secret"}"#);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "expected 0600 mode, got {:o}", mode);
+        }
     }
 }

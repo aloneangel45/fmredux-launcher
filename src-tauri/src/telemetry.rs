@@ -247,6 +247,74 @@ fn mask_sensitive_tokens(input: &str) -> String {
         rebuilt.push_str(rest);
         out = rebuilt;
     }
+    // Redact JSON-quoted secret fields (`"token": "..."`, `"password": "..."`, etc.).
+    for key in ["\"token\":", "\"password\":", "\"signature\":", "\"x-upload-secret\":"] {
+        let mut rebuilt = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(pos) = rest.find(key) {
+            rebuilt.push_str(&rest[..pos + key.len()]);
+            let after = &rest[pos + key.len()..];
+            let ws_len = after.len() - after.trim_start().len();
+            rebuilt.push_str(&after[..ws_len]);
+            let trimmed = &after[ws_len..];
+            if let Some(quoted) = trimmed.strip_prefix('"') {
+                let end = quoted.find('"').unwrap_or(quoted.len());
+                rebuilt.push_str("\"<REDACTED>\"");
+                rest = if end < quoted.len() {
+                    &quoted[end + 1..]
+                } else {
+                    ""
+                };
+            } else {
+                let end = trimmed
+                    .find(|c: char| c.is_whitespace() || matches!(c, ',' | '}' | ']'))
+                    .unwrap_or(trimmed.len());
+                rebuilt.push_str("<REDACTED>");
+                rest = &trimmed[end..];
+            }
+        }
+        rebuilt.push_str(rest);
+        out = rebuilt;
+    }
+    // Redact common API token prefixes at word boundaries.
+    for prefix in ["github_pat_", "ghp_", "sk_"] {
+        let mut rebuilt = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(pos) = rest.find(prefix) {
+            let at_boundary = if pos == 0 {
+                rebuilt
+                    .chars()
+                    .last()
+                    .map(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .unwrap_or(true)
+            } else {
+                rest[..pos]
+                    .chars()
+                    .last()
+                    .map(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .unwrap_or(true)
+            };
+            if !at_boundary {
+                rebuilt.push_str(&rest[..pos + prefix.len()]);
+                rest = &rest[pos + prefix.len()..];
+                continue;
+            }
+            rebuilt.push_str(&rest[..pos]);
+            let after = &rest[pos + prefix.len()..];
+            let end = after
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                .unwrap_or(after.len());
+            if end >= 4 {
+                rebuilt.push_str("<REDACTED>");
+                rest = &after[end..];
+            } else {
+                rebuilt.push_str(prefix);
+                rest = after;
+            }
+        }
+        rebuilt.push_str(rest);
+        out = rebuilt;
+    }
     // Redact FMRX-XXXX-XXXX activation codes anywhere in telemetry text.
     let bytes = out.as_bytes();
     let mut cleaned = String::with_capacity(out.len());
@@ -848,6 +916,13 @@ mod tests {
         assert!(clean.contains("<REDACTED>"), "got: {clean}");
         assert!(clean.contains("FMRX-<REDACTED>"), "got: {clean}");
         assert!(clean.contains("ed25519:<REDACTED>"), "got: {clean}");
+
+        let json_raw = r#"{"token":"secret_val","signature":"sig123","password":"pw9","x-upload-secret":"up7"} ghp_abc123456 sk_test_xyz disk_cache"#;
+        let json_clean = sanitize_telemetry_text(json_raw);
+        for leaked in ["secret_val", "sig123", "pw9", "up7", "ghp_abc123456", "sk_test_xyz"] {
+            assert!(!json_clean.contains(leaked), "leaked {leaked} in: {json_clean}");
+        }
+        assert!(json_clean.contains("disk_cache"), "false positive on disk_cache: {json_clean}");
     }
 
     #[test]

@@ -2065,6 +2065,13 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                   </div>
                 )}
 
+              {isMacOsUnsupportedCodeMod(selectedCatalog) && (
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-100 flex items-center gap-3">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="leading-relaxed">{getMacOsGuide(lang).codeModLockedBanner}</span>
+                </div>
+              )}
+
               {(selectedCatalog?.executesCode || selectedActiveVer?.manifest.executesCode) &&
                 !boot.bepinex.installed &&
                 !boot.bepinex.proxyConflict &&

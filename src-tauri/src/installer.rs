@@ -3686,6 +3686,16 @@ pub fn launch_fm_game(
             }
         }
 
+        let run_sh = target_dir.join("run_bepinex.sh");
+        if run_sh.is_file() && target_dir.join("BepInEx").is_dir() {
+            std::process::Command::new("/bin/sh")
+                .arg(&run_sh)
+                .current_dir(&target_dir)
+                .spawn()
+                .map_err(|e| format!("run_bepinex.sh başlatılamadı: {e}"))?;
+            return Ok(format!("{} BepInEx ile başlatıldı.", game.label));
+        }
+
         let Some(fm_app) = crate::game_detect::find_macos_fm_app(&target_dir) else {
             return Err(format!("{} için fm.app bulunamadı.", game.label));
         };

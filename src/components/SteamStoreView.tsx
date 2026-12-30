@@ -136,7 +136,7 @@ const STORE_COPY: Partial<Record<LanguageCode, StoreCopy>> & { tr: StoreCopy; en
     trustKeep: "İndirdiğin Sürüm Kalıcı",
     trustLock: "1 PC Ed25519 Lisans Koruması",
     eaShowcaseLabel: "ERKEN ERİŞİMDEKİ AMİRAL GEMİSİ MODLAR",
-    eaDay0: "0. GÜN PRO / VIP",
+    eaDay0: "İLK SPONSOR + PRO / VIP · 0. GÜN",
     scheduleTitle: "Sabit 28 Günlük Şeffaf Yayın Takvimi",
     scheduleSub: "Önce bedava çıkarıp sonradan kilitlemek yok. Her sürüm 28. günde otomatik herkesin erişimine iner.",
     step0Title: "Pro + Stüdyo VIP",
@@ -196,7 +196,7 @@ const STORE_COPY: Partial<Record<LanguageCode, StoreCopy>> & { tr: StoreCopy; en
     trustKeep: "Keep Downloaded Versions",
     trustLock: "1-PC Ed25519 License Guard",
     eaShowcaseLabel: "FLAGSHIP EARLY ACCESS RELEASES",
-    eaDay0: "DAY 0 PRO / VIP",
+    eaDay0: "FIRST SPONSORS + PRO / VIP · DAY 0",
     scheduleTitle: "Fixed 28-Day Transparent Schedule",
     scheduleSub: "No surprise paywalls. Every early-access release automatically drops to the free stable channel on Day 28.",
     step0Title: "Pro + Studio VIP",
@@ -312,22 +312,22 @@ export const SteamStoreView: React.FC<SteamStoreViewProps> = ({
     {
       id: "fmredux.superlig-stadyum-3d",
       title: isTr ? "Süper Lig 3D Stadyumlar" : "Super Lig 3D Stadiums",
-      sub: isTr ? "Kadıköy • RAMS Park • Tüpraş (3 LOD + Koreografi + LED)" : "Kadikoy • RAMS Park • Tupras (3 LOD + Tifo + LED)",
-      size: "86.4 MB",
+      sub: isTr ? "Kadıköy • RAMS Park • Tüpraş • Papara Park (4 LOD + Koreografi + LED)" : "Kadikoy • RAMS Park • Tupras • Papara Park (4 LOD + Tifo + LED)",
+      size: "2.66 GB",
       img: "/art/superlig_stadyum_3d_hero.jpg",
     },
     {
       id: "fmredux.superlig-atmosfer",
       title: isTr ? "Süper Lig Maç Günü Atmosfer" : "Super Lig Matchday Atmosphere",
-      sub: isTr ? "Tribün besteleri, derbi ıslığı, gol müziği & -12 dB denge" : "Chants, whistles, goal music & -12 dB commentary duck",
-      size: "34.7 MB",
+      sub: isTr ? "4 Büyükler meşale, İstiklal Marşı, tribün besteleri & F3 mikser" : "Big 4 flares, ceremonies, chants & live F3 mixer",
+      size: "45.6 MB",
       img: "/art/superlig_atmosfer_hero.jpg",
     },
     {
       id: "fmredux.english-commentary",
       title: isTr ? "İngilizce Canlı Spiker Paketi" : "Live English Commentary",
       sub: isTr ? "Peter Drury + Ally McCoist çift kabin, 3.670+ klip" : "Peter Drury + Ally McCoist booth, 3,670+ clips",
-      size: "143.1 MB",
+      size: "140.7 MB",
       img: "/art/english_commentary_hero.jpg",
     },
   ];
@@ -337,10 +337,10 @@ export const SteamStoreView: React.FC<SteamStoreViewProps> = ({
       id: "supporter" as const,
       title: "Supporter",
       tagline: isTr
-        ? "FMRedux'a destek olup yeni erken erişim modlarını herkesten 1 hafta önce kurmak isteyenler için."
-        : "Support FMRedux development and unlock every new release 7 days before the public.",
+        ? "FMRedux'a destek ol! Lansman jesti olarak v1 erken erişim paketleri BUGÜN açılır; sonraki sürümler herkesten 7 gün önce (21. gün) iner."
+        : "Support FMRedux! As a launch gift, all 3 v1 early-access drops unlock TODAY; future updates unlock 7 days ahead of public (Day 21).",
       img: "/art/cim_saha_hero.jpg",
-      badge: isTr ? "21. GÜN ERİŞİM" : "DAY 21 ACCESS",
+      badge: isTr ? "İLK SPONSOR JESTİ · v1 BUGÜN AÇIK" : "LAUNCH GIFT · v1 OPEN TODAY",
       accent: "border-sky-500/35",
       badgeCls: "bg-sky-500/20 border-sky-400/40 text-sky-200",
       trPrice: "99 TL",
@@ -353,15 +353,15 @@ export const SteamStoreView: React.FC<SteamStoreViewProps> = ({
       disabled: false,
       perks: isTr
         ? [
-            "21. gün erken erişim (herkesten 7 gün önce)",
-            "Korumalı early_access indirme kanalı (21. gün+)",
+            "Lansman Jesti: İlk 3 erken erişim sürümü BUGÜN (0. gün) açık!",
+            "Sonraki tüm güncellemelerde 21. gün erişim (herkesten 7 gün önce)",
             "Site + Launcher + Discord Supporter rozeti",
             "Yeni stadyum / lig / dil oylama ağırlığı: 1x",
             "Öncelikli topluluk desteği",
           ]
         : [
-            "Day 21 early access (7 days ahead of public)",
-            "Protected early_access download channel",
+            "Launch Gift: All 3 initial early-access drops unlocked TODAY (Day 0)!",
+            "Day 21 early access on all future updates (7 days ahead of public)",
             "Site + Launcher + Discord Supporter badge",
             "1x voting weight on new stadiums & languages",
             "Priority community support",

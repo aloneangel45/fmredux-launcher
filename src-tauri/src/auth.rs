@@ -157,7 +157,7 @@ pub fn has_stored_session() -> bool {
 fn save_stored_session(sess: &StoredSession) -> Result<(), String> {
     let p = session_file_path();
     let json = serde_json::to_string_pretty(sess).map_err(|e| e.to_string())?;
-    atomic_write_bytes(&p, json.as_bytes())
+    crate::security::atomic_write_private_bytes(&p, json.as_bytes())
 }
 
 pub fn clear_stored_session() {

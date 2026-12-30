@@ -115,6 +115,27 @@ fn parse_run_bepinex_sh(game_dir: &Path) -> (bool, bool, bool) {
     (true, enabled, il2cpp_target)
 }
 
+pub fn validate_safe_macos_app_name(name: &str) -> Result<&str, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || !trimmed.to_ascii_lowercase().ends_with(".app")
+    {
+        return Err(format!("Geçersiz macOS uygulama paketi adı: {name}"));
+    }
+    if !trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'.' | b'_' | b'+' | b'-'))
+    {
+        return Err(format!(
+            "Güvenlik reddi: macOS uygulama paketi adı izin verilmeyen karakterler içeriyor ({name})."
+        ));
+    }
+    Ok(trimmed)
+}
+
 pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
     let sh_path = game_dir.join("run_bepinex.sh");
     if !sh_path.exists() {
@@ -122,10 +143,11 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
     }
     let app_bundle = crate::game_detect::find_macos_fm_app(game_dir)
         .unwrap_or_else(|| game_dir.join("fm.app"));
-    let app_name = app_bundle
+    let app_name_owned = app_bundle
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "fm.app".to_string());
+    let app_name = validate_safe_macos_app_name(&app_name_owned)?;
     let raw = fs::read_to_string(&sh_path).map_err(|e| format!("run_bepinex.sh okunamadı: {e}"))?;
     let normalized = raw.replace("\r\n", "\n");
     let mut out_lines: Vec<String> = Vec::new();
@@ -997,9 +1019,19 @@ pub fn set_bepinex_console_visibility(game_dir: &Path, hide_console: bool) -> Re
     let cfg_path = cfg_dir.join("BepInEx.cfg");
     let target_val = if hide_console { "false" } else { "true" };
 
+    #[cfg(unix)]
+    let eol = "\n";
+    #[cfg(not(unix))]
+    let eol = "\r\n";
+
     if !cfg_path.exists() {
-        let content = format!("[Logging.Console]\r\nEnabled = {target_val}\r\n");
-        return atomic_write_bytes(&cfg_path, content.as_bytes());
+        let content = format!("[Logging.Console]{eol}Enabled = {target_val}{eol}");
+        atomic_write_bytes(&cfg_path, content.as_bytes())?;
+        #[cfg(target_os = "macos")]
+        {
+            let _ = ensure_macos_bepinex_cfg_compat(game_dir);
+        }
+        return Ok(());
     }
 
     let raw = fs::read_to_string(&cfg_path).map_err(|e| format!("BepInEx.cfg okunamadı: {e}"))?;
@@ -1055,9 +1087,14 @@ pub fn set_bepinex_console_visibility(game_dir: &Path, hide_console: bool) -> Re
         out_lines.push(format!("Enabled = {target_val}"));
     }
 
-    let mut content = out_lines.join("\r\n");
-    content.push_str("\r\n");
-    atomic_write_bytes(&cfg_path, content.as_bytes())
+    let mut content = out_lines.join(eol);
+    content.push_str(eol);
+    atomic_write_bytes(&cfg_path, content.as_bytes())?;
+    #[cfg(target_os = "macos")]
+    {
+        let _ = ensure_macos_bepinex_cfg_compat(game_dir);
+    }
+    Ok(())
 }
 
 pub fn read_bepinex_log(game_dir: &Path, tail_lines: usize) -> Result<String, String> {
@@ -1333,5 +1370,19 @@ mod tests {
             pick_bepinex_download_url(html, "macos").as_deref(),
             Some("https://builds.bepinex.dev/artifacts/738/BepInEx-Unity.IL2CPP-macos-universal-6.0.0-be.738.zip")
         );
+    }
+
+    #[test]
+    fn rejects_shell_injection_in_macos_app_bundle_name() {
+        assert_eq!(validate_safe_macos_app_name("fm.app").unwrap(), "fm.app");
+        assert_eq!(
+            validate_safe_macos_app_name("Football Manager 27.app").unwrap(),
+            "Football Manager 27.app"
+        );
+        assert!(validate_safe_macos_app_name("Football Manager $(id).app").is_err());
+        assert!(validate_safe_macos_app_name("fm`id`.app").is_err());
+        assert!(validate_safe_macos_app_name("../fm.app").is_err());
+        assert!(validate_safe_macos_app_name("fm\";rm -rf /.app").is_err());
+        assert!(validate_safe_macos_app_name("notanapp.exe").is_err());
     }
 }

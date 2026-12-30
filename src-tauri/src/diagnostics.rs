@@ -1160,30 +1160,21 @@ pub fn find_recent_macos_crash_reports(max_age_days: u64) -> Vec<(PathBuf, MacCr
             if !matches_app || !lower.ends_with(".ips") {
                 continue;
             }
-            let modified = ent
-                .metadata()
-                .and_then(|m| m.modified())
-                .unwrap_or(std::time::UNIX_EPOCH);
+            let meta = match fs::symlink_metadata(&path) {
+                Ok(m) if !m.file_type().is_symlink() && m.file_type().is_file() => m,
+                _ => continue,
+            };
+            let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
             if modified < cutoff {
                 continue;
             }
-            if let Some(raw) = read_tail_masked(&path, 512 * 1024) {
-                // Only parse head-valid JSON (skip truncation if huge)
-                let parse_src = if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > 512 * 1024 {
-                    fs::File::open(&path)
-                        .ok()
-                        .and_then(|mut f| {
-                            let mut buf = vec![0u8; 512 * 1024];
-                            let n = f.read(&mut buf).ok()?;
-                            buf.truncate(n);
-                            Some(String::from_utf8_lossy(&buf).to_string())
-                        })
-                        .unwrap_or(raw)
-                } else {
-                    fs::read_to_string(&path).unwrap_or(raw)
-                };
-                if let Some(summary) = parse_macos_ips_crash_summary(name, &parse_src) {
-                    found.push((modified, path, summary));
+            if let Ok(file) = fs::File::open(&path) {
+                let mut buf = Vec::new();
+                if file.take(512 * 1024).read_to_end(&mut buf).is_ok() {
+                    let parse_src = String::from_utf8_lossy(&buf);
+                    if let Some(summary) = parse_macos_ips_crash_summary(name, &parse_src) {
+                        found.push((modified, path, summary));
+                    }
                 }
             }
         }
@@ -2278,5 +2269,99 @@ mod tests {
         assert!(!s.contains("alice@example.com"));
         assert!(!s.contains("/Users/alice"));
         assert!(!s.contains("AB12-CD34"));
+    }
+
+    #[test]
+    fn macos_full_sandbox_e2e_pipeline() {
+        let tmp = tempdir().unwrap();
+        let game = tmp.path().join("steamapps/common/Football Manager 27");
+        let lib = tmp.path().join("FMReduxLibrary");
+        let out_dir = tmp.path().join("SupportOut");
+        let gfx_src = lib.join("packages/fmredux.logo-megapack/1.0.0/logos");
+        let gfx_dst = tmp.path().join("Docs/graphics/logos/pack");
+        fs::create_dir_all(game.join("fm.app/Contents/MacOS")).unwrap();
+        fs::create_dir_all(game.join("fm.app/Contents/Resources/Data/il2cpp_data")).unwrap();
+        fs::create_dir_all(game.join("fm.app/Contents/Frameworks")).unwrap();
+        fs::create_dir_all(game.join("shared/data/database/db/2720/lnc/all")).unwrap();
+        fs::create_dir_all(&gfx_src).unwrap();
+        fs::write(game.join("fm.app/Contents/MacOS/Football Manager 27"), b"MACBIN").unwrap();
+        fs::write(game.join("fm.app/Contents/Frameworks/GameAssembly.dylib"), b"GA").unwrap();
+        fs::write(game.join("shared/data/database/db/2720/lnc/all/fake.lnc"), b"FAKE").unwrap();
+        fs::write(gfx_src.join("config.xml"), b"<record/>").unwrap();
+
+        // 1. Extract realistic macOS BepInEx 6 ZIP
+        let mut mac_zip = Vec::new();
+        {
+            let mut zw = zip::ZipWriter::new(std::io::Cursor::new(&mut mac_zip));
+            let opts = SimpleFileOptions::default();
+            zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/BepInEx/core/BepInEx.Unity.IL2CPP.dll", opts).unwrap();
+            zw.write_all(b"IL2CPP").unwrap();
+            zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/BepInEx/core/libdobby.dylib", opts).unwrap();
+            zw.write_all(b"DOBBY").unwrap();
+            zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/BepInEx/core/Il2CppInterop.Runtime.dll", opts).unwrap();
+            zw.write_all(b"INTEROP").unwrap();
+            zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/dotnet/System.Runtime.dll", opts).unwrap();
+            zw.write_all(b"NET").unwrap();
+            zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/libdoorstop.dylib", opts).unwrap();
+            zw.write_all(b"DOORSTOP").unwrap();
+            zw.start_file("BepInEx-Unity.IL2CPP-macos-x64/run_bepinex.sh", opts).unwrap();
+            zw.write_all(b"#!/bin/sh\nexecutable_name=\"\"\narchpreference=\"arm64,x86_64\"\nenabled=\"0\"\ndoorstop_enable=\"FALSE\"\ndyld_library_path=\"${doorstop_directory}:${DYLD_LIBRARY_PATH}\"\n").unwrap();
+            zw.finish().unwrap();
+        }
+        let bep = crate::bepinex::extract_bepinex_archive_with_fm_check(&game, std::io::Cursor::new(&mac_zip), false).unwrap();
+        assert!(bep.installed);
+        assert!(bep.doorstop_enabled);
+
+        // 2. Toggle console visibility & confirm ScanMethodRefs=false is preserved on macOS
+        crate::bepinex::set_bepinex_console_visibility(&game, true).unwrap();
+        let cfg = fs::read_to_string(game.join("BepInEx/config/BepInEx.cfg")).unwrap();
+        #[cfg(target_os = "macos")]
+        {
+            assert!(cfg.contains("ScanMethodRefs = false"), "ScanMethodRefs lost: {cfg}");
+            assert!(!cfg.contains('\r'), "CRLF written on macOS");
+        }
+        let _ = cfg;
+
+        // 3. Real Name Fix install + clean revert
+        crate::security::apply_real_name_fix(&game, true, false).unwrap();
+        assert!(crate::security::real_name_fix_status(&game));
+        crate::security::apply_real_name_fix(&game, false, false).unwrap();
+        assert!(!crate::security::real_name_fix_status(&game));
+
+        // 4. Zero-copy Multi-FM link mount + unmount
+        crate::vfs::mount_junction(&gfx_src, &gfx_dst).unwrap();
+        assert!(crate::vfs::is_dir_link(&gfx_dst));
+        assert!(crate::vfs::unmount_junction_only(&gfx_dst).unwrap());
+        assert!(!crate::vfs::is_dir_link(&gfx_dst));
+        assert!(gfx_src.join("config.xml").is_file());
+
+        // 5. Device hash format matches pc_<32 hex>
+        let dh = crate::auth::current_device_hash();
+        assert!(dh.starts_with("pc_") && dh.len() == 35, "bad device hash: {dh}");
+
+        // 6. Diagnostics + Support Log ZIP bundle
+        let st = LauncherState::new_default(&game, &lib);
+        let rep = run_health_diagnostics_with_fm(&st, false);
+        assert_eq!(rep.checks.iter().find(|c| c.id == "fm_exe").unwrap().status, "ok");
+        assert_eq!(rep.checks.iter().find(|c| c.id == "bepinex_core").unwrap().status, "ok");
+        assert_eq!(rep.checks.iter().find(|c| c.id == "doorstop").unwrap().status, "ok");
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(rep.checks.iter().find(|c| c.id == "proxy").unwrap().status, "ok");
+            assert_eq!(
+                rep.checks.iter().find(|c| c.id == "macos_bepinex_runtime").unwrap().status,
+                "ok"
+            );
+        }
+
+        let bundle = export_support_log_bundle_to_dir(&st, &out_dir).unwrap();
+        let zf = File::open(&bundle.zip_path).unwrap();
+        let mut arch = zip::ZipArchive::new(zf).unwrap();
+        assert!(arch.by_name("00_summary.txt").is_ok());
+        assert!(arch.by_name("run_bepinex.sh").is_ok());
+        assert!(arch.by_name("BepInEx_cfg.ini").is_ok());
+        assert!(arch.by_name("installed_mods.json").is_ok());
+        #[cfg(target_os = "macos")]
+        assert!(arch.by_name("macos_env_and_links.txt").is_ok());
     }
 }

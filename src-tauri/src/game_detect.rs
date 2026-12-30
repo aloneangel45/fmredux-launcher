@@ -466,6 +466,32 @@ pub fn detect_fm_targets(fm27_override: Option<&Path>) -> Vec<crate::state::FmTa
     detect_fm_targets_in_si_dir(si_dir.as_deref(), fm27_override)
 }
 
+fn build_custom_fm_launch_entry(custom: &Path) -> LaunchableFmGame {
+    let custom_str = custom.to_string_lossy().to_string();
+    let inferred = infer_fm_version(&custom_str);
+    let (cid, cver, clabel, cname) = if inferred == "26" {
+        ("fm26", "26", "FM26", "Football Manager 26")
+    } else {
+        ("fm27", "27", "FM27", "Football Manager 27")
+    };
+    let lower = custom_str.replace('\\', "/").to_ascii_lowercase();
+    let (source, app_id) = if lower.contains("steamapps/common") {
+        ("steam", known_steam_app_id(cid).map(String::from))
+    } else {
+        ("custom", None)
+    };
+    LaunchableFmGame {
+        id: cid.into(),
+        fm_version: cver.into(),
+        label: clabel.into(),
+        name: cname.into(),
+        path: custom_str,
+        source: source.into(),
+        app_id,
+        has_fm_exe: has_fm_executable(custom),
+    }
+}
+
 pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGame> {
     let mut found: Vec<LaunchableFmGame> = Vec::new();
     let mut push_unique = |item: LaunchableFmGame| {
@@ -490,22 +516,7 @@ pub fn detect_all_fm_games(fm27_custom_dir: Option<&Path>) -> Vec<LaunchableFmGa
         }
     }
     if let Some(custom) = fm27_custom_dir.filter(|p| p.is_dir()) {
-        let inferred = infer_fm_version(&custom.to_string_lossy());
-        let (cid, cver, clabel, cname) = if inferred == "26" {
-            ("fm26", "26", "FM26", "Football Manager 26")
-        } else {
-            ("fm27", "27", "FM27", "Football Manager 27")
-        };
-        push_unique(LaunchableFmGame {
-            id: cid.into(),
-            fm_version: cver.into(),
-            label: clabel.into(),
-            name: cname.into(),
-            path: custom.to_string_lossy().to_string(),
-            source: "custom".into(),
-            app_id: None,
-            has_fm_exe: has_fm_executable(custom),
-        });
+        push_unique(build_custom_fm_launch_entry(custom));
     }
 
     if std::env::var("FMREDUX_ISOLATED_TEST").as_deref() == Ok("1") {
@@ -1266,5 +1277,22 @@ mod tests {
         let ids: Vec<&str> = targets.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, vec!["fm27", "fm26", "fm24"]);
         assert!(targets.iter().find(|t| t.id == "fm26").unwrap().detected);
+    }
+
+    #[test]
+    fn manual_steamapps_common_path_preserves_steam_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let steam_game = tmp.path().join("steamapps/common/Football Manager 27");
+        fs::create_dir_all(&steam_game).unwrap();
+        let entry = build_custom_fm_launch_entry(&steam_game);
+        assert_eq!(entry.id, "fm27");
+        assert_eq!(entry.source, "steam");
+        assert_eq!(entry.app_id.as_deref(), Some("4530370"));
+
+        let custom_game = tmp.path().join("MyGames/Football Manager 27");
+        fs::create_dir_all(&custom_game).unwrap();
+        let c_entry = build_custom_fm_launch_entry(&custom_game);
+        assert_eq!(c_entry.source, "custom");
+        assert_eq!(c_entry.app_id, None);
     }
 }
