@@ -15,6 +15,30 @@ export interface ReleaseEntry {
 
 export const LAUNCHER_CHANGELOG: ReleaseEntry[] = [
   {
+    version: "0.2.1",
+    date: "2026-12-30",
+    headlineTr: "Shopier / Patreon Anlık Üyelik Senkronu & İlk Sponsor (Supporter) Kilit Etiketi Düzeltmesi",
+    headlineEn: "Instant Shopier / Patreon Membership Sync & First-Sponsor Unlock Label Fix",
+    items: [
+      {
+        titleTr: "Ödeme Sonrası Kapat-Aç Yapmadan Otomatik Üyelik & Katalog Yenileme",
+        titleEn: "Automatic Membership & Catalog Refresh on Window Focus",
+        descTr:
+          "Shopier veya Patreon ödemesinden sonra tarayıcıdan Launcher'a geri dönüldüğünde üyelik durumu ve erken erişim modları otomatik yenilenir; Mağaza ödeme şeridine Shopier için de doğrudan 'Üyeliği Yenile' butonu eklendi.",
+        descEn:
+          "Returning to the Launcher window after Shopier or Patreon checkout now automatically refreshes membership entitlements and unlocks early-access mods without restarting; added a direct Refresh Plan button to the Shopier banner.",
+      },
+      {
+        titleTr: "İlk Sponsor (Supporter) Lansman Jesti Kilit Şeridi Düzeltmesi",
+        titleEn: "Accurate First-Sponsor Early-Access Schedule Label",
+        descTr:
+          "İlk Sponsor jestiyle Supporter kademesine 0. gün açılan erken erişim modlarında kilit bilgilendirmesi artık 'Supporter: +21. gün' yerine dinamik olarak 'İlk Sponsor (Supporter) / Pro / VIP: Bugün' şeklinde gösterilir.",
+        descEn:
+          "Early-access mods unlocked Day 0 for Supporters now dynamically display 'First Sponsors (Supporter) / Pro / VIP: Today' instead of the static Day-21 text.",
+      },
+    ],
+  },
+  {
     version: "0.2.0",
     date: "2026-12-30",
     headlineTr: "Büyük V2 Lansmanı: Tam Ekran Mağaza, 10 Yeni/Güncel Mod Desteği, Sınırsız Hız & 0 ms Arayüz",

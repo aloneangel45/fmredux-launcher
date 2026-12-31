@@ -241,16 +241,17 @@ pub fn configure_macos_run_bepinex_sh(game_dir: &Path) -> Result<(), String> {
 
         let game_assembly = contents_dir.join("Frameworks").join("GameAssembly.dylib");
         if game_assembly.is_file() {
-            // Link GameAssembly.so (used by Preloader.DllImportResolver) while keeping
-            // GameAssembly.dylib resolved cleanly via DYLD_LIBRARY_PATH -> Contents/Frameworks.
+            // Link GameAssembly.dylib in game_dir (required by BepInEx Cpp2IL InteropManager,
+            // which opens <GameRootPath>/GameAssembly.dylib directly from disk) AND GameAssembly.so
+            // (used by Preloader.DllImportResolver). Keep Contents/MacOS free of duplicate .dylib.
+            let _ = create_or_replace_unix_symlink(&game_assembly, &game_dir.join("GameAssembly.dylib"));
             let _ = create_or_replace_unix_symlink(&game_assembly, &game_dir.join("GameAssembly.so"));
             if macos_dir.is_dir() {
                 let _ = create_or_replace_unix_symlink(&game_assembly, &macos_dir.join("GameAssembly.so"));
-            }
-            for stale in [game_dir.join("GameAssembly.dylib"), macos_dir.join("GameAssembly.dylib")] {
-                if let Ok(meta) = fs::symlink_metadata(&stale) {
+                let stale_macos_dylib = macos_dir.join("GameAssembly.dylib");
+                if let Ok(meta) = fs::symlink_metadata(&stale_macos_dylib) {
                     if meta.file_type().is_symlink() {
-                        let _ = fs::remove_file(&stale);
+                        let _ = fs::remove_file(&stale_macos_dylib);
                     }
                 }
             }
@@ -1334,6 +1335,7 @@ mod tests {
             let mode = fs::metadata(game.join("run_bepinex.sh")).unwrap().permissions().mode();
             assert_eq!(mode & 0o111, 0o111);
             assert!(fs::symlink_metadata(game.join("Football Manager 27_Data")).unwrap().file_type().is_symlink());
+            assert!(fs::symlink_metadata(game.join("GameAssembly.dylib")).unwrap().file_type().is_symlink());
             assert!(fs::symlink_metadata(game.join("GameAssembly.so")).unwrap().file_type().is_symlink());
             assert!(fs::symlink_metadata(game.join("fm.app/Contents/MacOS/GameAssembly.so")).unwrap().file_type().is_symlink());
         }

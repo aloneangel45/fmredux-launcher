@@ -1713,9 +1713,13 @@ export const SteamLibraryView: React.FC<SteamLibraryViewProps> = ({
                     <span className="px-4 py-2.5 rounded-full bg-white/[0.06] border border-[var(--accent)]/40 text-white font-display font-bold text-xs flex items-center gap-2">
                       <Lock className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                       <span>
-                        {lang === "tr"
-                          ? `Pro: Bugün · Supporter: +21. gün · Herkes: ${formatReleaseDate(selectedCatalog.publicReleaseAt)}`
-                          : `Pro: Today · Supporter: Day 21 · Public: ${formatReleaseDate(selectedCatalog.publicReleaseAt)}`}
+                        {selectedCatalog.minTier === "supporter"
+                          ? lang === "tr"
+                            ? `İlk Sponsor (Supporter) / Pro / VIP: Bugün · Herkes: ${formatReleaseDate(selectedCatalog.publicReleaseAt)}`
+                            : `First Sponsors (Supporter) / Pro / VIP: Today · Public: ${formatReleaseDate(selectedCatalog.publicReleaseAt)}`
+                          : lang === "tr"
+                            ? `Pro / VIP: Bugün · Supporter: +21. gün · Herkes: ${formatReleaseDate(selectedCatalog.publicReleaseAt)}`
+                            : `Pro / VIP: Today · Supporter: Day 21 · Public: ${formatReleaseDate(selectedCatalog.publicReleaseAt)}`}
                       </span>
                     </span>
                     <button

@@ -168,7 +168,7 @@ const STORE_COPY: Partial<Record<LanguageCode, StoreCopy>> & { tr: StoreCopy; en
     termsSuffix: "'ni okudum, kabul ediyorum. (Erken erişim sürümleri 28. günde ücretsiz açılır; aktive edilen dijital kodlarda cayma hakkı istisnası uygulanır.)",
     termsNeedCheck: "Satın almak için sözleşmeyi onayla",
     termsChecked: "Sözleşme onaylandı — satın almaya hazır",
-    openedShopier: "Shopier ödeme sayfası tarayıcıda açıldı. Sipariş sonrası gelen FMRX-XXXX-XXXX kodunu hemen aktive edebilirsin.",
+    openedShopier: "Shopier ödeme sayfası tarayıcıda açıldı. Aynı e-postayla aldıysan üyeliğin otomatik tanımlanır (Üyeliği Yenile'ye basabilirsin); FMRX kodun geldiyse hemen aktive et.",
     openedPatreon: "Patreon sayfası tarayıcıda açıldı. Üyeliğini tamamladıktan sonra aşağıdan hesabını yenileyebilirsin.",
     redeemNow: "Kodumu Aldım — Aktive Et",
     activePlanPrefix: "Aktif Üyeliğin:",
@@ -228,7 +228,7 @@ const STORE_COPY: Partial<Record<LanguageCode, StoreCopy>> & { tr: StoreCopy; en
     termsSuffix: ". (Early access becomes free on Day 28; redeemed digital codes waive statutory withdrawal rights.)",
     termsNeedCheck: "Accept terms above to unlock buttons",
     termsChecked: "Terms accepted — ready to checkout",
-    openedShopier: "Shopier checkout opened in your browser. Redeem your FMRX-XXXX-XXXX code below once completed.",
+    openedShopier: "Shopier checkout opened in your browser. Purchases with the same email activate automatically (click Check Status) or redeem your FMRX code below.",
     openedPatreon: "Patreon opened in your browser. Click Check Status below after joining.",
     redeemNow: "Redeem Code Now",
     activePlanPrefix: "Active Plan:",
@@ -789,14 +789,21 @@ export const SteamStoreView: React.FC<SteamStoreViewProps> = ({
                 {isShopier ? c.openedShopier : c.openedPatreon}
               </span>
               <div className="flex items-center gap-2 shrink-0">
-                {!isShopier && onRefreshAuth && (
+                {onRefreshAuth && (
                   <button
                     type="button"
-                    onClick={onRefreshAuth}
+                    onClick={() => {
+                      onRefreshAuth();
+                      onToast(
+                        isTr
+                          ? "Üyelik ve mod kataloğu yenileniyor..."
+                          : "Refreshing membership status and catalog..."
+                      );
+                    }}
                     className="px-3.5 py-1.5 rounded-full bg-white/[0.10] hover:bg-white/[0.18] border border-white/15 text-white font-bold text-xs inline-flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    {c.checkBtn}
+                    {isTr ? "Üyeliği Yenile" : "Refresh Plan"}
                   </button>
                 )}
                 {onOpenRedeem && (

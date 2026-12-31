@@ -910,14 +910,11 @@ pub fn inspect_macos_bepinex_runtime_health(game_dir: &Path) -> DiagnosticCheck 
     if let Some(app_bundle) = crate::game_detect::find_macos_fm_app(game_dir) {
         let contents = app_bundle.join("Contents");
         if contents.join("Frameworks").join("GameAssembly.dylib").is_file() {
+            if !game_dir.join("GameAssembly.dylib").exists() {
+                warnings.push("GameAssembly.dylib symlink eksik (Cpp2IL interop için gerekli)".into());
+            }
             if !game_dir.join("GameAssembly.so").exists() {
                 warnings.push("GameAssembly.so symlink eksik".into());
-            }
-            let stale_dylib = game_dir.join("GameAssembly.dylib");
-            if let Ok(meta) = fs::symlink_metadata(&stale_dylib) {
-                if meta.file_type().is_symlink() {
-                    warnings.push("Çakışan GameAssembly.dylib symlink mevcut".into());
-                }
             }
         }
         if contents.join("Resources").join("Data").is_dir() {
@@ -1300,6 +1297,23 @@ pub fn scan_and_report_macos_runtime_issues(state: &LauncherState) {
     #[cfg(all(target_os = "macos", not(test)))]
     {
         let game_dir = PathBuf::from(&state.game_dir);
+        if game_dir.join("run_bepinex.sh").is_file()
+            && (!game_dir.join("GameAssembly.dylib").exists()
+                || !game_dir.join("GameAssembly.so").exists())
+        {
+            match crate::bepinex::configure_macos_run_bepinex_sh(&game_dir) {
+                Ok(()) => crate::telemetry::append_local_log(
+                    "INFO",
+                    "macos.bepinex_auto_repair",
+                    "Restored missing macOS GameAssembly.dylib / GameAssembly.so compatibility symlinks.",
+                ),
+                Err(err) => crate::telemetry::append_local_log(
+                    "WARN",
+                    "macos.bepinex_auto_repair",
+                    &format!("Auto-repair skipped: {err}"),
+                ),
+            }
+        }
         let bep = inspect_bepinex(&game_dir);
         let steam_opts = inspect_macos_steam_launch_options_on_disk();
         let enabled_mods: Vec<String> = state

@@ -105,6 +105,9 @@ export function App() {
   const [redeemOpen, setRedeemOpen] = useState(false);
   const [detectedCountry, setDetectedCountry] = useState<string>("");
   const [entitlements, setEntitlements] = useState<UserEntitlements | null>(null);
+  const entitlementsRef = useRef<UserEntitlements | null>(null);
+  entitlementsRef.current = entitlements;
+  const lastFocusEntitlementSyncRef = useRef<number>(0);
   const [customOrders, setCustomOrders] = useState<CustomOrderItem[]>([]);
   const [settingsSection, setSettingsSection] = useState<SettingsCategory>("general");
   const [autoBackups, setAutoBackups] = useState<AutoSaveBackupEntry[]>([]);
@@ -197,8 +200,32 @@ export function App() {
     }
   };
 
-  const refreshEntitlements = () => {
-    api.getEntitlements().then(setEntitlements).catch(() => {});
+  const refreshEntitlements = (alsoCatalog = false) => {
+    api
+      .getEntitlements()
+      .then((next) => {
+        const prevTier = entitlementsRef.current?.planTier ?? null;
+        setEntitlements(next);
+        const tierChanged = prevTier !== null && prevTier !== next.planTier;
+        if (alsoCatalog || tierChanged) {
+          api.getCatalog().then(setRawCatalog).catch(() => {});
+        }
+        if (tierChanged && next.planTier !== "free") {
+          const curLang = normalizeLanguage(bootRef.current?.state.settings.language);
+          const tierName =
+            next.planTier === "vip"
+              ? curLang === "tr" ? "Stüdyo VIP" : "Studio VIP"
+              : next.planTier === "pro"
+                ? "FMRedux Pro"
+                : "Supporter";
+          showToast(
+            curLang === "tr"
+              ? `${tierName} üyeliğin aktif! Erken erişim modları indirilebilir.`
+              : `${tierName} membership active! Early access mods are now unlocked.`
+          );
+        }
+      })
+      .catch(() => {});
     void refreshCustomOrders();
   };
 
@@ -501,6 +528,23 @@ export function App() {
     refreshEntitlements();
     void refreshUpdates();
   }, [auth?.authenticated, auth?.user?.role, boot?.state.settings.betaChannelEnabled]);
+
+  useEffect(() => {
+    if (!auth?.authenticated) return;
+    const syncOnReturn = () => {
+      if (document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastFocusEntitlementSyncRef.current < 8_000) return;
+      lastFocusEntitlementSyncRef.current = now;
+      refreshEntitlements();
+    };
+    window.addEventListener("focus", syncOnReturn);
+    document.addEventListener("visibilitychange", syncOnReturn);
+    return () => {
+      window.removeEventListener("focus", syncOnReturn);
+      document.removeEventListener("visibilitychange", syncOnReturn);
+    };
+  }, [auth?.authenticated]);
 
   useEffect(() => {
     if (!auth?.authenticated || !boot?.state.settings.onboardingCompleted) return;
@@ -1329,7 +1373,7 @@ export function App() {
         offlineCached={auth.offlineCached}
         onRefreshAuth={() => {
           void refreshAuthSession(true);
-          refreshEntitlements();
+          refreshEntitlements(true);
         }}
         onOpenRedeem={() => setRedeemOpen(true)}
         onOpenProPlans={() => navigate("store")}
@@ -1663,7 +1707,7 @@ export function App() {
             onRefreshCustomOrders={refreshCustomOrders}
             onRefreshAuth={() => {
               void refreshAuthSession(true);
-              refreshEntitlements();
+              refreshEntitlements(true);
             }}
             onOpenRedeem={() => setRedeemOpen(true)}
             onOpenLegal={(legalTab) => {
@@ -1822,7 +1866,7 @@ export function App() {
           entitlements={entitlements}
           onRefreshAuth={() => {
             void refreshAuthSession(true);
-            refreshEntitlements();
+            refreshEntitlements(true);
           }}
           onOpenLegal={(legalTab) => {
             setAboutTab(legalTab);
