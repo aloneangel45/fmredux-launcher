@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
-use crate::security::{atomic_write_bytes, validate_https_url, validate_trusted_api_base_url};
+use crate::security::{validate_https_url, validate_trusted_api_base_url};
 
 const SESSION_COOKIE_PREFIX: &str = "fmredux_session=";
 

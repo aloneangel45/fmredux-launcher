@@ -1302,12 +1302,12 @@ pub fn scan_and_report_macos_runtime_issues(state: &LauncherState) {
                 || !game_dir.join("GameAssembly.so").exists())
         {
             match crate::bepinex::configure_macos_run_bepinex_sh(&game_dir) {
-                Ok(()) => crate::telemetry::append_local_log(
+                Ok(()) => crate::telemetry::append_launcher_log(
                     "INFO",
                     "macos.bepinex_auto_repair",
                     "Restored missing macOS GameAssembly.dylib / GameAssembly.so compatibility symlinks.",
                 ),
-                Err(err) => crate::telemetry::append_local_log(
+                Err(err) => crate::telemetry::append_launcher_log(
                     "WARN",
                     "macos.bepinex_auto_repair",
                     &format!("Auto-repair skipped: {err}"),
